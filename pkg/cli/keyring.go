@@ -150,14 +150,20 @@ func (c *Config) saveKeyToKeyring(key protocol.ECDHPrivateKey) error {
 		return err
 	}
 
-	scalar := make([]byte, 32)
-	if (nativeKey.D.BitLen()+7)/8 != len(scalar) {
-		return fmt.Errorf("invalid private key")
+	// ECDH rejects a scalar that is zero, too long or not below N. Older Go versions use |D| for a negative
+	// scalar instead of rejecting it, so check the sign first.
+	if nativeKey.PrivateKey.D.Sign() <= 0 {
+		return fmt.Errorf("invalid private key: scalar is zero or negative")
+	}
+	ecdhKey, err := nativeKey.PrivateKey.ECDH()
+	if err != nil {
+		return fmt.Errorf("invalid private key: %s", err)
 	}
 
+	// Bytes returns the scalar as 32 big-endian bytes, the format LoadKeyFromKeyring reads.
 	if err := kr.Set(keyring.Item{
 		Key:  c.fullKeyName(),
-		Data: nativeKey.D.FillBytes(scalar),
+		Data: ecdhKey.Bytes(),
 	}); err != nil {
 		return fmt.Errorf("failed to enroll key in keyring: %s", err)
 	}
