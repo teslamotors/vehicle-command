@@ -1,6 +1,6 @@
 module github.com/teslamotors/vehicle-command
 
-go 1.25
+go 1.23
 
 // Listen without Multipath TCP until patched Linux kernels are common (CVE-2026-98432, go.dev/issue/82717).
 godebug multipathtcp=0
