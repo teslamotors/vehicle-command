@@ -191,6 +191,41 @@ func (v *Vehicle) SetSteeringWheelHeater(ctx context.Context, enabled bool) erro
 		})
 }
 
+func (v *Vehicle) SetAutoSteeringWheelHeat(ctx context.Context, enabled bool) error {
+	return v.executeCarServerAction(ctx,
+		&carserver.Action_VehicleAction{
+			VehicleAction: &carserver.VehicleAction{
+				VehicleActionMsg: &carserver.VehicleAction_AutoStwHeatAction{
+					AutoStwHeatAction: &carserver.AutoStwHeatAction{
+						On: enabled,
+					},
+				},
+			},
+		})
+}
+
+func (v *Vehicle) SetSteeringWheelHeatLevel(ctx context.Context, level Level) error {
+	levelMap := map[Level]carserver.StwHeatLevel{
+		LevelOff:  carserver.StwHeatLevel_StwHeatLevel_Off,
+		LevelLow:  carserver.StwHeatLevel_StwHeatLevel_Low,
+		LevelHigh: carserver.StwHeatLevel_StwHeatLevel_High,
+	}
+	protoLevel, ok := levelMap[level]
+	if !ok {
+		return fmt.Errorf("invalid steering wheel heat level")
+	}
+	return v.executeCarServerAction(ctx,
+		&carserver.Action_VehicleAction{
+			VehicleAction: &carserver.VehicleAction{
+				VehicleActionMsg: &carserver.VehicleAction_StwHeatLevelAction{
+					StwHeatLevelAction: &carserver.StwHeatLevelAction{
+						StwHeatLevel: protoLevel,
+					},
+				},
+			},
+		})
+}
+
 func (v *Vehicle) SetPreconditioningMax(ctx context.Context, enabled bool, manualOverride bool) error {
 	return v.executeCarServerAction(ctx,
 		&carserver.Action_VehicleAction{

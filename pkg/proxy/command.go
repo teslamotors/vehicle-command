@@ -111,6 +111,25 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		return func(v *vehicle.Vehicle) error {
 			return v.AutoSeatAndClimate(ctx, []vehicle.SeatPosition{seat}, enabled)
 		}, nil
+	case "remote_auto_steering_wheel_heat_climate_request":
+		on, err := params.getBool("on", true)
+		if err != nil {
+			return nil, err
+		}
+		return func(v *vehicle.Vehicle) error { return v.SetAutoSteeringWheelHeat(ctx, on) }, nil
+	case "remote_steering_wheel_heat_level_request":
+		level, err := params.getNumber("level", true)
+		if err != nil {
+			return nil, err
+		}
+		switch level {
+		case float64(vehicle.LevelOff), float64(vehicle.LevelLow), float64(vehicle.LevelHigh):
+			return func(v *vehicle.Vehicle) error {
+				return v.SetSteeringWheelHeatLevel(ctx, vehicle.Level(level))
+			}, nil
+		default:
+			return nil, invalidParamError("level")
+		}
 	case "remote_steering_wheel_heater_request":
 		on, err := params.getBool("on", true)
 		if err != nil {

@@ -64,6 +64,8 @@ message VehicleAction {
         ChargePortDoorOpen chargePortDoorOpen = 62;
         VehicleState.GuestMode guestModeAction = 65;
         SetCopTempAction setCopTempAction = 66;
+        AutoStwHeatAction autoStwHeatAction = 70;
+        StwHeatLevelAction stwHeatLevelAction = 71;
         EraseUserDataAction eraseUserDataAction = 72;
         VehicleControlSetPinToDriveAction vehicleControlSetPinToDriveAction = 77;
         VehicleControlResetPinToDriveAction vehicleControlResetPinToDriveAction = 78;
@@ -423,6 +425,14 @@ message AutoSeatClimateAction {
         AutoSeatPosition_E seat_position = 2;
     }
     repeated CarSeat carseat = 1;
+}
+
+message AutoStwHeatAction {
+    bool on = 1;
+}
+
+message StwHeatLevelAction {
+    StwHeatLevel stw_heat_level = 1;
 }
 
 message Ping {
