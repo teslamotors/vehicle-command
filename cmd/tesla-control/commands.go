@@ -946,6 +946,48 @@ var commands = map[string]*Command{
 			return car.SetSteeringWheelHeater(ctx, state)
 		},
 	},
+	"steering-wheel-heater-auto": {
+		help:             "Set automatic steering wheel heater on/off",
+		requiresAuth:     true,
+		requiresFleetAPI: false,
+		args: []Argument{
+			{name: "STATE", help: "'on' or 'off'"},
+		},
+		handler: func(ctx context.Context, _ *account.Account, car *vehicle.Vehicle, args map[string]string) error {
+			var state bool
+			switch args["STATE"] {
+			case "on":
+				state = true
+			case "off":
+				state = false
+			default:
+				return fmt.Errorf("steering wheel auto state must be 'on' or 'off'")
+			}
+			return car.SetAutoSteeringWheelHeat(ctx, state)
+		},
+	},
+	"steering-wheel-heater-level": {
+		help:             "Set steering wheel heater level",
+		requiresAuth:     true,
+		requiresFleetAPI: false,
+		args: []Argument{
+			{name: "LEVEL", help: "'off', 'low', or 'high'"},
+		},
+		handler: func(ctx context.Context, _ *account.Account, car *vehicle.Vehicle, args map[string]string) error {
+			var level vehicle.Level
+			switch args["LEVEL"] {
+			case "off":
+				level = vehicle.LevelOff
+			case "low":
+				level = vehicle.LevelLow
+			case "high":
+				level = vehicle.LevelHigh
+			default:
+				return fmt.Errorf("steering wheel heat level must be 'off', 'low', or 'high'")
+			}
+			return car.SetSteeringWheelHeatLevel(ctx, level)
+		},
+	},
 	"product-info": {
 		help:             "Print JSON product info",
 		requiresAuth:     false,
