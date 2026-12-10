@@ -13,7 +13,8 @@ func (v *Vehicle) ActuateTrunk(ctx context.Context) error {
 	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_MOVE, ClosureTrunk)
 }
 
-// OpenTrunk opens the trunk, but note that CloseTrunk is not available on all vehicle types.
+// OpenTrunk sends a request to open the trunk.
+// The SDK does not check the vehicle's gear or Park state before sending the request.
 func (v *Vehicle) OpenTrunk(ctx context.Context) error {
 	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_MOVE, ClosureTrunk)
 }
@@ -23,7 +24,9 @@ func (v *Vehicle) CloseTrunk(ctx context.Context) error {
 	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_CLOSE, ClosureTrunk)
 }
 
-// OpenFrunk opens the frunk. There is no remote way to close the frunk!
+// OpenFrunk sends a request to open the frunk.
+// The SDK does not check the vehicle's gear or Park state before sending the request.
+// There is no remote way to close the frunk.
 func (v *Vehicle) OpenFrunk(ctx context.Context) error {
 	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_MOVE, ClosureFrunk)
 }
