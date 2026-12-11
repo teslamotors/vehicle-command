@@ -1,7 +1,7 @@
 @startuml
 title Vehicle Commands Proxy
  
-"Your Backend" -> "Vehicle Commands Proxy": GET /api/1/vehicles/$VIN/command/flash_lights\n(includes Bearer token)
+"Your Backend" -> "Vehicle Commands Proxy": POST /api/1/vehicles/$VIN/command/flash_lights\n(includes Bearer token)
 activate "Vehicle Commands Proxy"
 "Vehicle Commands Proxy" -> "Vehicle Commands Proxy": Sign command using private key
  
