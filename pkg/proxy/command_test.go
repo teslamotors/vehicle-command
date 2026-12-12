@@ -31,6 +31,11 @@ func TestExtractCommandAction(t *testing.T) {
 	}{
 		{"adjust_volume", params, func(v *vehicle.Vehicle) error { return v.SetVolume(ctx, 0.0) }, nil},
 		{"adjust_volume", nil, nil, &protocol.NominalError{Details: fmt.Errorf("missing volume param")}},
+		{"remote_auto_steering_wheel_heat_climate_request", params, func(v *vehicle.Vehicle) error { return v.SetAutoSteeringWheelHeat(ctx, true) }, nil},
+		{"remote_auto_steering_wheel_heat_climate_request", nil, nil, &protocol.NominalError{Details: fmt.Errorf("missing on param")}},
+		{"remote_steering_wheel_heat_level_request", proxy.RequestParameters{"level": 1.0}, func(v *vehicle.Vehicle) error { return v.SetSteeringWheelHeatLevel(ctx, vehicle.LevelLow) }, nil},
+		{"remote_steering_wheel_heat_level_request", proxy.RequestParameters{"level": 2.0}, nil, &protocol.NominalError{Details: fmt.Errorf("invalid level param")}},
+		{"remote_steering_wheel_heat_level_request", nil, nil, &protocol.NominalError{Details: fmt.Errorf("missing level param")}},
 		{"remote_boombox", params, nil, proxy.ErrCommandNotImplemented},
 		{"invalid_command", params, nil, &inet.HTTPError{Code: http.StatusBadRequest, Message: "{\"response\":null,\"error\":\"invalid_command\",\"error_description\":\"\"}"}},
 	}
