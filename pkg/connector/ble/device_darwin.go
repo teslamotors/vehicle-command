@@ -1,28 +1,40 @@
 package ble
 
 import (
-	"github.com/go-ble/ble"
-	"github.com/go-ble/ble/darwin"
-	"github.com/teslamotors/vehicle-command/internal/log"
+	"strings"
+
+	tinygo "tinygo.org/x/bluetooth"
 )
 
-func IsAdapterError(_ error) bool {
-	// TODO: Add check for Darwin
-	return false
+// IsAdapterError reports whether err came from the platform BLE stack
+// refusing an operation for lack of permissions. CoreBluetooth reports those
+// as "not permitted" errors inside its own descriptions.
+func IsAdapterError(err error) bool {
+	return strings.Contains(err.Error(), "not permitted")
 }
 
+// AdapterErrorHelpMessage returns instructions for granting the permissions
+// the platform BLE stack needs.
 func AdapterErrorHelpMessage(err error) string {
 	return err.Error()
 }
 
-func newAdapter(id *string) (ble.Device, error) {
+// newAdapter returns the default macOS adapter. macOS addresses every
+// Bluetooth adapter through CoreBluetooth, so an adapter ID cannot be
+// selected there.
+func newAdapter(id *string) (*tinygo.Adapter, error) {
 	if id != nil && *id != "" {
-		log.Warning("Darwin does not support specifying a Bluetooth adapter ID")
 		return nil, ErrAdapterInvalidID
 	}
-	device, err := darwin.NewDevice()
+	return tinygo.DefaultAdapter, nil
+}
+
+// parseAddress converts a scan result's address, the CoreBluetooth UUID of
+// the peripheral, into a darwin address.
+func parseAddress(s string) (tinygo.Address, error) {
+	u, err := tinygo.ParseUUID(s)
 	if err != nil {
-		return nil, err
+		return tinygo.Address{}, err
 	}
-	return device, nil
+	return tinygo.Address{UUID: u}, nil
 }
