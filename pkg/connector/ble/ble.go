@@ -5,20 +5,29 @@ package ble
 import (
 	"context"
 	"crypto/sha1"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
 
-	"github.com/go-ble/ble"
 	"github.com/teslamotors/vehicle-command/internal/log"
 	"github.com/teslamotors/vehicle-command/pkg/connector"
 	"github.com/teslamotors/vehicle-command/pkg/protocol"
+	tinygo "tinygo.org/x/bluetooth"
 )
 
 const (
-	maxBLEMTUSize     = ble.MaxMTU // Max MTU size accepted by the client (this library)
+	// maxBLEMessageSize is the largest message this client exchanges with the
+	// vehicle, in bytes.
 	maxBLEMessageSize = 1024
+
+	// defaultATTMTU is the smallest ATT MTU the Bluetooth specification
+	// allows: 23 bytes, of which 3 are the ATT header. It is the fallback
+	// payload size when the vehicle does not report a negotiated MTU.
+	defaultATTMTU = 23
+
+	// bleTimeout bounds a connection attempt, mirroring the dialer timeout
+	// the previous BLE library was configured with.
+	bleTimeout = 20 * time.Second
 )
 
 var ErrAdapterInvalidID = protocol.NewError("the bluetooth adapter ID is invalid", false, false)
@@ -30,24 +39,35 @@ var (
 )
 
 var (
-	vehicleServiceUUID = ble.MustParse("00000211-b2d1-43f0-9b88-960cebf8b91e")
-	toVehicleUUID      = ble.MustParse("00000212-b2d1-43f0-9b88-960cebf8b91e")
-	fromVehicleUUID    = ble.MustParse("00000213-b2d1-43f0-9b88-960cebf8b91e")
+	vehicleServiceUUID = mustParseUUID("00000211-b2d1-43f0-9b88-960cebf8b91e")
+	toVehicleUUID      = mustParseUUID("00000212-b2d1-43f0-9b88-960cebf8b91e")
+	fromVehicleUUID    = mustParseUUID("00000213-b2d1-43f0-9b88-960cebf8b91e")
 )
 
+// mustParseUUID parses a 128-bit UUID at package initialization. The literals
+// above are compile-time constants of this package, so a bad one panics
+// immediately instead of failing at runtime.
+func mustParseUUID(s string) tinygo.UUID {
+	u, err := tinygo.ParseUUID(s)
+	if err != nil {
+		panic(fmt.Sprintf("ble: invalid UUID %q: %s", s, err))
+	}
+	return u
+}
+
 var (
-	device ble.Device
+	device *tinygo.Adapter
 	mu     sync.Mutex
 )
 
 type Connection struct {
 	vin         string
 	inbox       chan []byte
-	txChar      *ble.Characteristic
+	txChar      *tinygo.DeviceCharacteristic
 	blockLength int
-	rxChar      *ble.Characteristic
+	rxChar      *tinygo.DeviceCharacteristic
 	inputBuffer []byte
-	client      ble.Client
+	vehicle     tinygo.Device
 	lastRx      time.Time
 	lock        sync.Mutex
 }
@@ -87,8 +107,12 @@ func (c *Connection) flush() bool {
 }
 
 func (c *Connection) Close() {
-	_ = c.client.ClearSubscriptions()
-	_ = c.client.CancelConnection()
+	// Stop notifications first so the vehicle stops writing to the RX
+	// characteristic, then drop the link.
+	if c.rxChar != nil {
+		_ = c.rxChar.EnableNotifications(nil)
+	}
+	_ = c.vehicle.Disconnect()
 }
 
 func (c *Connection) AllowedLatency() time.Duration {
@@ -118,7 +142,7 @@ func (c *Connection) Send(_ context.Context, buffer []byte) error {
 		if blockLength > len(out) {
 			blockLength = len(out)
 		}
-		if err := c.client.WriteCharacteristic(c.txChar, out[:blockLength], false); err != nil {
+		if _, err := c.txChar.Write(out[:blockLength]); err != nil {
 			return err
 		}
 		out = out[blockLength:]
@@ -128,6 +152,17 @@ func (c *Connection) Send(_ context.Context, buffer []byte) error {
 
 func (c *Connection) VIN() string {
 	return c.vin
+}
+
+// blockLengthForMTU returns how many bytes of payload fit in one write:
+// the negotiated ATT MTU minus the 3-byte ATT header, capped by the largest
+// message this protocol exchanges. Callers fall back to defaultATTMTU when
+// the stack cannot report the MTU.
+func blockLengthForMTU(mtu int) int {
+	if mtu <= 0 {
+		mtu = defaultATTMTU
+	}
+	return min(mtu, maxBLEMessageSize) - 3
 }
 
 func VehicleLocalName(vin string) string {
@@ -155,7 +190,7 @@ func CloseAdapter() error {
 	mu.Lock()
 	defer mu.Unlock()
 	if device != nil {
-		if err := device.Stop(); err != nil {
+		if err := device.Reset(); err != nil {
 			return fmt.Errorf("ble: failed to stop device: %s", err)
 		}
 		device = nil
@@ -168,13 +203,18 @@ func initAdapter(id *string) error {
 	var err error
 	// We don't want concurrent calls to NewConnection that would defeat
 	// the point of reusing the existing BLE device. Note that this is not
-	// an issue on MacOS, but multiple calls to newDevice() on Linux leads to failures.
+	// an issue on MacOS, but multiple calls to newAdapter() on Linux leads
+	// to failures.
 	if device != nil {
 		log.Debug("Reusing existing BLE device")
 	} else {
 		log.Debug("Creating new BLE adapter")
 		device, err = newAdapter(id)
 		if err != nil {
+			return fmt.Errorf("ble: failed to enable device: %s", err)
+		}
+		if err = device.Enable(); err != nil {
+			device = nil
 			return fmt.Errorf("ble: failed to enable device: %s", err)
 		}
 	}
@@ -188,12 +228,17 @@ type ScanResult struct {
 	Connectable bool
 }
 
-func advertisementToScanResult(a ble.Advertisement) *ScanResult {
+func advertisementToScanResult(a *tinygo.ScanResult) *ScanResult {
+	// The advertisement payload is only valid inside the scan callback, so
+	// every field is copied out before returning.
 	return &ScanResult{
-		Address:     a.Addr().String(),
-		LocalName:   a.LocalName(),
-		RSSI:        int16(a.RSSI()),
-		Connectable: a.Connectable(),
+		Address:   a.Address.String(),
+		LocalName: a.LocalName(),
+		RSSI:      a.RSSI,
+		// BlueZ reports properties instead of advertisement flags, and
+		// tinygo-org/bluetooth exposes no connectable bit. Connecting to a
+		// non-connectable peripheral fails cleanly instead.
+		Connectable: true,
 	}
 }
 
@@ -213,40 +258,52 @@ func ScanVehicleBeacon(ctx context.Context, vin string) (*ScanResult, error) {
 }
 
 func scanVehicleBeacon(ctx context.Context, localName string) (*ScanResult, error) {
-	var err error
 	ctx2, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	ch := make(chan ble.Advertisement, 1)
-	fn := func(a ble.Advertisement) {
-		if a.LocalName() != localName {
-			return
-		}
-		select {
-		case ch <- a:
-			cancel() // Notify device.Scan() that we found a match
-		case <-ctx2.Done():
-			// Another goroutine already found a matching advertisement. We need to return so that
-			// the MacOS implementation of device.Scan(...) unblocks.
-		}
-	}
+	ch := make(chan *ScanResult, 1)
+	scanDone := make(chan error, 1)
 
-	if err = device.Scan(ctx2, false, fn); !errors.Is(err, context.Canceled) {
-		// If ctx rather than ctx2 was canceled, we'll pick that error up below. This is a bit
-		// hacky, but unfortunately device.Scan() _always_ returns an error on MacOS because it does
-		// not terminate until the provided context is canceled.
-		return nil, err
-	}
+	// Adapter.Scan blocks until StopScan is called on every platform, so it
+	// runs on its own goroutine: this one waits for a match, a scan error or
+	// the caller's context, whichever comes first.
+	go func() {
+		fn := func(_ *tinygo.Adapter, a tinygo.ScanResult) {
+			if a.LocalName() != localName {
+				return
+			}
+			select {
+			case ch <- advertisementToScanResult(&a):
+				cancel() // Notify the wait below that we found a match.
+			default:
+				// Another callback already delivered a match.
+			}
+		}
+		scanDone <- device.Scan(fn)
+	}()
 
 	select {
-	case a, ok := <-ch:
-		if !ok {
-			// This should never happen, but just in case
-			return nil, fmt.Errorf("scan channel closed")
+	case result := <-ch:
+		// Best effort: the scan goroutine ends once the scan stops.
+		_ = device.StopScan()
+		<-scanDone
+		return result, nil
+	case err := <-scanDone:
+		// The scan ended without a match: either it was interrupted or the
+		// adapter refused to scan. Report the underlying error.
+		if err != nil {
+			return nil, err
 		}
-		return advertisementToScanResult(a), nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("scan stopped before finding %s", localName)
+	case <-ctx2.Done():
+		_ = device.StopScan()
+		<-scanDone
+		// If ctx rather than ctx2 was canceled, we'll pick that error up
+		// from the caller's own select below.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, ctx2.Err()
 	}
 }
 
@@ -305,13 +362,20 @@ func tryToConnect(ctx context.Context, vin string, target *ScanResult) (*Connect
 
 	log.Debug("Dialing to %s (%s)...", target.Address, localName)
 
-	client, err := device.Dial(ctx, ble.NewAddr(target.Address))
+	addr, err := parseAddress(target.Address)
+	if err != nil {
+		return nil, false, fmt.Errorf("ble: invalid vehicle address %q: %s", target.Address, err)
+	}
+
+	vehicle, err := device.Connect(addr, tinygo.ConnectionParams{
+		ConnectionTimeout: tinygo.NewDuration(bleTimeout),
+	})
 	if err != nil {
 		return nil, true, fmt.Errorf("ble: failed to dial for %s (%s): %s", vin, localName, err)
 	}
 
-	log.Debug("Discovering services %s...", client.Addr())
-	services, err := client.DiscoverServices([]ble.UUID{vehicleServiceUUID})
+	log.Debug("Discovering services %s...", target.Address)
+	services, err := vehicle.DiscoverServices([]tinygo.UUID{vehicleServiceUUID})
 	if err != nil {
 		return nil, true, fmt.Errorf("ble: failed to enumerate device services: %s", err)
 	}
@@ -319,39 +383,38 @@ func tryToConnect(ctx context.Context, vin string, target *ScanResult) (*Connect
 		return nil, true, fmt.Errorf("ble: failed to discover service")
 	}
 
-	characteristics, err := client.DiscoverCharacteristics([]ble.UUID{toVehicleUUID, fromVehicleUUID}, services[0])
+	characteristics, err := services[0].DiscoverCharacteristics([]tinygo.UUID{toVehicleUUID, fromVehicleUUID})
 	if err != nil {
 		return nil, true, fmt.Errorf("ble: failed to discover service characteristics: %s", err)
 	}
 
 	conn := Connection{
-		vin:    vin,
-		client: client,
-		inbox:  make(chan []byte, 5),
+		vin:     vin,
+		vehicle: vehicle,
+		inbox:   make(chan []byte, 5),
 	}
-	for _, characteristic := range characteristics {
-		if characteristic.UUID.Equal(toVehicleUUID) {
-			conn.txChar = characteristic
-		} else if characteristic.UUID.Equal(fromVehicleUUID) {
-			conn.rxChar = characteristic
-		}
-		if _, err := client.DiscoverDescriptors(nil, characteristic); err != nil {
-			return nil, true, fmt.Errorf("ble: couldn't fetch descriptors: %s", err)
+	for i := range characteristics {
+		characteristic := characteristics[i]
+		switch characteristic.UUID() {
+		case toVehicleUUID:
+			conn.txChar = &characteristic
+		case fromVehicleUUID:
+			conn.rxChar = &characteristic
 		}
 	}
 	if conn.txChar == nil || conn.rxChar == nil {
 		return nil, true, fmt.Errorf("ble: failed to find required characteristics")
 	}
-	if err := client.Subscribe(conn.rxChar, true, conn.rx); err != nil {
+	if err := conn.rxChar.EnableNotifications(conn.rx); err != nil {
 		return nil, true, fmt.Errorf("ble: failed to subscribe to RX: %s", err)
 	}
 
-	txMtu, err := client.ExchangeMTU(maxBLEMTUSize)
+	txMtu, err := conn.txChar.GetMTU()
 	if err != nil {
-		log.Warning("ble: failed to exchange MTU: %s", err)
-		conn.blockLength = ble.DefaultMTU - 3 // Fallback to default MTU size
+		log.Warning("ble: failed to read MTU: %s", err)
+		conn.blockLength = blockLengthForMTU(0) // Fallback to default MTU size
 	} else {
-		conn.blockLength = min(txMtu, maxBLEMessageSize) - 3 // 3 bytes for header
+		conn.blockLength = blockLengthForMTU(int(txMtu))
 		log.Debug("MTU size: %d", txMtu)
 	}
 
