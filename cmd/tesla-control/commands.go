@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -89,13 +90,24 @@ func GetCategory(nameStr string) (vehicle.StateCategory, error) {
 	return 0, fmt.Errorf("unrecognized state category '%s'", nameStr)
 }
 
-func GetDegree(degStr string) (float32, error) {
+// GetLatitude parses a latitude in decimal degrees, which must be in the range [-90, 90].
+func GetLatitude(degStr string) (float32, error) {
+	return getDegrees(degStr, "latitude", 90)
+}
+
+// GetLongitude parses a longitude in decimal degrees, which must be in the range [-180, 180].
+func GetLongitude(degStr string) (float32, error) {
+	return getDegrees(degStr, "longitude", 180)
+}
+
+func getDegrees(degStr, name string, limit float64) (float32, error) {
 	deg, err := strconv.ParseFloat(degStr, 32)
 	if err != nil {
 		return 0.0, err
 	}
-	if deg < -180 || deg > 180 {
-		return 0.0, errors.New("latitude and longitude must both be in the range [-180, 180]")
+	// ParseFloat accepts "NaN", which fails every comparison, so check for it explicitly.
+	if math.IsNaN(deg) || deg < -limit || deg > limit {
+		return 0.0, fmt.Errorf("%s must be in the range [%g, %g]", name, -limit, limit)
 	}
 	return float32(deg), nil
 }
@@ -1221,12 +1233,12 @@ var commands = map[string]*Command{
 				}
 			}
 
-			schedule.Latitude, err = GetDegree(args["LATITUDE"])
+			schedule.Latitude, err = GetLatitude(args["LATITUDE"])
 			if err != nil {
 				return err
 			}
 
-			schedule.Longitude, err = GetDegree(args["LONGITUDE"])
+			schedule.Longitude, err = GetLongitude(args["LONGITUDE"])
 			if err != nil {
 				return err
 			}
@@ -1324,12 +1336,12 @@ var commands = map[string]*Command{
 				return errors.New("expected TIME")
 			}
 
-			schedule.Latitude, err = GetDegree(args["LATITUDE"])
+			schedule.Latitude, err = GetLatitude(args["LATITUDE"])
 			if err != nil {
 				return err
 			}
 
-			schedule.Longitude, err = GetDegree(args["LONGITUDE"])
+			schedule.Longitude, err = GetLongitude(args["LONGITUDE"])
 			if err != nil {
 				return err
 			}
