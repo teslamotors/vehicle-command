@@ -687,7 +687,7 @@ func (p RequestParameters) settingForCoolerSeatPosition() (vehicle.Level, vehicl
 	case carserver.HvacSeatCoolerActions_HvacSeatCoolerPosition_FrontRight:
 		seat = vehicle.SeatFrontRight
 	default:
-		seat = vehicle.SeatUnknown
+		return 0, 0, invalidParamError("seat_position")
 	}
 
 	level, err := p.getNumber("seat_cooler_level", true)
@@ -716,7 +716,7 @@ func (p RequestParameters) settingForAutoSeatPosition() (vehicle.SeatPosition, b
 	case carserver.AutoSeatClimateAction_AutoSeatPosition_FrontRight:
 		seat = vehicle.SeatFrontRight
 	default:
-		seat = vehicle.SeatUnknown
+		return 0, false, invalidParamError("auto_seat_position")
 	}
 
 	return seat, enabled, nil

@@ -48,3 +48,39 @@ func TestExtractCommandAction(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractCommandActionSeatPosition(t *testing.T) {
+	ctx := context.Background()
+	tests := []struct {
+		command string
+		params  proxy.RequestParameters
+		isErr   bool
+	}{
+		{"remote_seat_cooler_request", proxy.RequestParameters{"seat_position": 1.0, "seat_cooler_level": 1.0}, false},
+		{"remote_seat_cooler_request", proxy.RequestParameters{"seat_position": 2.0, "seat_cooler_level": 1.0}, false},
+		{"remote_seat_cooler_request", proxy.RequestParameters{"seat_position": 0.0, "seat_cooler_level": 1.0}, true},
+		{"remote_seat_cooler_request", proxy.RequestParameters{"seat_position": 3.0, "seat_cooler_level": 1.0}, true},
+		{"remote_seat_cooler_request", proxy.RequestParameters{"seat_position": -1.0, "seat_cooler_level": 1.0}, true},
+		{"remote_auto_seat_climate_request", proxy.RequestParameters{"auto_seat_position": 1.0, "auto_climate_on": true}, false},
+		{"remote_auto_seat_climate_request", proxy.RequestParameters{"auto_seat_position": 2.0, "auto_climate_on": true}, false},
+		{"remote_auto_seat_climate_request", proxy.RequestParameters{"auto_seat_position": 0.0, "auto_climate_on": true}, true},
+		{"remote_auto_seat_climate_request", proxy.RequestParameters{"auto_seat_position": 3.0, "auto_climate_on": true}, true},
+	}
+
+	for _, test := range tests {
+		action, err := proxy.ExtractCommandAction(ctx, test.command, test.params)
+		if !test.isErr {
+			if err != nil || action == nil {
+				t.Errorf("%s with %v: expected an action, got err = %v", test.command, test.params, err)
+			}
+			continue
+		}
+		// An unknown seat must be rejected before the proxy contacts the vehicle.
+		if action != nil {
+			t.Errorf("%s with %v: expected an error, got an action", test.command, test.params)
+		}
+		if !protocol.IsNominalError(err) {
+			t.Errorf("%s with %v: expected a nominal error, got %v", test.command, test.params, err)
+		}
+	}
+}
