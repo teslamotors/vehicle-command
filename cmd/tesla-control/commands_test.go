@@ -64,6 +64,51 @@ func TestGetDays(t *testing.T) {
 	}
 }
 
+func TestGetLatitudeAndLongitude(t *testing.T) {
+	type params struct {
+		str     string
+		degrees float32
+		isErr   bool
+	}
+	commonCases := []params{
+		{str: "0", degrees: 0},
+		{str: "37.4", degrees: 37.4},
+		{str: "-12.15", degrees: -12.15},
+		{str: "", isErr: true},
+		{str: "north", isErr: true},
+		{str: "NaN", isErr: true},
+		{str: "Inf", isErr: true},
+		{str: "-Inf", isErr: true},
+	}
+	latitudeCases := []params{
+		{str: "90", degrees: 90},
+		{str: "-90", degrees: -90},
+		{str: "90.5", isErr: true},
+		{str: "-91", isErr: true},
+		{str: "180", isErr: true},
+	}
+	longitudeCases := []params{
+		{str: "-122.15", degrees: -122.15},
+		{str: "180", degrees: 180},
+		{str: "-180", degrees: -180},
+		{str: "180.5", isErr: true},
+		{str: "-181", isErr: true},
+	}
+
+	check := func(name string, parse func(string) (float32, error), testCases []params) {
+		for _, test := range testCases {
+			degrees, err := parse(test.str)
+			if (err != nil) != test.isErr {
+				t.Errorf("%s '%s' gave unexpected err = %v", name, test.str, err)
+			} else if degrees != test.degrees {
+				t.Errorf("%s '%s' gave %f instead of %f", name, test.str, degrees, test.degrees)
+			}
+		}
+	}
+	check("latitude", GetLatitude, append(latitudeCases, commonCases...))
+	check("longitude", GetLongitude, append(longitudeCases, commonCases...))
+}
+
 func TestGetCelsius(t *testing.T) {
 	type params struct {
 		str     string
