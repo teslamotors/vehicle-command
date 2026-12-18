@@ -37,6 +37,9 @@ func Import(r io.Reader) (*SessionCache, error) {
 	if err := decoder.Decode(&cache); err != nil {
 		return nil, err
 	}
+	if cache.Vehicles == nil {
+		cache.Vehicles = make(map[string][]dispatcher.CacheEntry)
+	}
 	return &cache, nil
 }
 
@@ -77,6 +80,9 @@ func (c *SessionCache) Update(vin string, sessions []dispatcher.CacheEntry) erro
 	c.lock.Lock()
 	defer c.lock.Unlock()
 
+	if c.Vehicles == nil {
+		c.Vehicles = make(map[string][]dispatcher.CacheEntry)
+	}
 	c.Vehicles[vin] = sessions
 	if c.MaxEntries > 0 && len(c.Vehicles) > c.MaxEntries {
 		// TODO: Replace with a proper cache
