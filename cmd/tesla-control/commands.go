@@ -89,13 +89,23 @@ func GetCategory(nameStr string) (vehicle.StateCategory, error) {
 	return 0, fmt.Errorf("unrecognized state category '%s'", nameStr)
 }
 
-func GetDegree(degStr string) (float32, error) {
+// GetLatitude parses a latitude, which is limited to [-90, 90].
+func GetLatitude(latStr string) (float32, error) {
+	return getDegree(latStr, 90, "latitude")
+}
+
+// GetLongitude parses a longitude, which is limited to [-180, 180].
+func GetLongitude(longStr string) (float32, error) {
+	return getDegree(longStr, 180, "longitude")
+}
+
+func getDegree(degStr string, limit float64, name string) (float32, error) {
 	deg, err := strconv.ParseFloat(degStr, 32)
 	if err != nil {
 		return 0.0, err
 	}
-	if deg < -180 || deg > 180 {
-		return 0.0, errors.New("latitude and longitude must both be in the range [-180, 180]")
+	if deg < -limit || deg > limit {
+		return 0.0, fmt.Errorf("%s must be in the range [-%g, %g]", name, limit, limit)
 	}
 	return float32(deg), nil
 }
@@ -1221,12 +1231,12 @@ var commands = map[string]*Command{
 				}
 			}
 
-			schedule.Latitude, err = GetDegree(args["LATITUDE"])
+			schedule.Latitude, err = GetLatitude(args["LATITUDE"])
 			if err != nil {
 				return err
 			}
 
-			schedule.Longitude, err = GetDegree(args["LONGITUDE"])
+			schedule.Longitude, err = GetLongitude(args["LONGITUDE"])
 			if err != nil {
 				return err
 			}
@@ -1324,12 +1334,12 @@ var commands = map[string]*Command{
 				return errors.New("expected TIME")
 			}
 
-			schedule.Latitude, err = GetDegree(args["LATITUDE"])
+			schedule.Latitude, err = GetLatitude(args["LATITUDE"])
 			if err != nil {
 				return err
 			}
 
-			schedule.Longitude, err = GetDegree(args["LONGITUDE"])
+			schedule.Longitude, err = GetLongitude(args["LONGITUDE"])
 			if err != nil {
 				return err
 			}

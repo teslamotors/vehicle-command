@@ -90,3 +90,57 @@ func TestGetCelsius(t *testing.T) {
 		}
 	}
 }
+
+func TestGetLatitude(t *testing.T) {
+	type params struct {
+		str   string
+		lat   float32
+		isErr bool
+	}
+	testCases := []params{
+		{str: "0", lat: 0},
+		{str: "37.3947", lat: 37.3947},
+		{str: "-37.3947", lat: -37.3947},
+		{str: "90", lat: 90},
+		{str: "-90", lat: -90},
+		{str: "91", isErr: true},
+		{str: "-91", isErr: true},
+		{str: "180", isErr: true},
+		{str: "", isErr: true},
+		{str: "north", isErr: true},
+	}
+	for _, test := range testCases {
+		lat, err := GetLatitude(test.str)
+		if (err != nil) != test.isErr {
+			t.Errorf("latitude '%s' gave unexpected err = %s", test.str, err)
+		} else if lat != test.lat {
+			t.Errorf("GetLatitude('%s') = %f, expected %f", test.str, lat, test.lat)
+		}
+	}
+}
+
+func TestGetLongitude(t *testing.T) {
+	type params struct {
+		str   string
+		long  float32
+		isErr bool
+	}
+	testCases := []params{
+		{str: "0", long: 0},
+		{str: "-122.1503", long: -122.1503},
+		{str: "180", long: 180},
+		{str: "-180", long: -180},
+		{str: "181", isErr: true},
+		{str: "-181", isErr: true},
+		{str: "", isErr: true},
+		{str: "west", isErr: true},
+	}
+	for _, test := range testCases {
+		long, err := GetLongitude(test.str)
+		if (err != nil) != test.isErr {
+			t.Errorf("longitude '%s' gave unexpected err = %s", test.str, err)
+		} else if long != test.long {
+			t.Errorf("GetLongitude('%s') = %f, expected %f", test.str, long, test.long)
+		}
+	}
+}
