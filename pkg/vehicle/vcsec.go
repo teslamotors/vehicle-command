@@ -223,15 +223,7 @@ func (v *Vehicle) executeClosureAction(ctx context.Context, action vcsec.Closure
 	}
 
 	// Not all actions are meaningful for all closures. Exported methods restrict combinations.
-	var request vcsec.ClosureMoveRequest
-	switch closure {
-	case ClosureTrunk:
-		request.RearTrunk = action
-	case ClosureFrunk:
-		request.FrontTrunk = action
-	case ClosureTonneau:
-		request.Tonneau = action
-	}
+	request := closureMoveRequest(action, closure)
 
 	payload := vcsec.UnsignedMessage{
 		SubMessage: &vcsec.UnsignedMessage_ClosureMoveRequest{
@@ -246,4 +238,20 @@ func (v *Vehicle) executeClosureAction(ctx context.Context, action vcsec.Closure
 
 	_, err = v.getVCSECResult(ctx, encodedPayload, v.authMethod, done)
 	return err
+}
+
+// closureMoveRequest places the requested action on the right field of a
+// ClosureMoveRequest. Not all actions are meaningful for all closures, which is
+// why the exported methods restrict the combinations they offer.
+func closureMoveRequest(action vcsec.ClosureMoveType_E, closure Closure) vcsec.ClosureMoveRequest {
+	var request vcsec.ClosureMoveRequest
+	switch closure {
+	case ClosureTrunk:
+		request.RearTrunk = action
+	case ClosureFrunk:
+		request.FrontTrunk = action
+	case ClosureTonneau:
+		request.Tonneau = action
+	}
+	return request
 }

@@ -9,13 +9,18 @@ import (
 	"github.com/teslamotors/vehicle-command/pkg/protocol/protobuf/vcsec"
 )
 
+// ActuateTrunk moves the trunk in whichever direction the vehicle is not
+// currently in, so it opens a closed trunk and closes an open one. This is what
+// the Fleet API's actuate_trunk command means, and what the CLI exposes as
+// trunk-move.
 func (v *Vehicle) ActuateTrunk(ctx context.Context) error {
 	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_MOVE, ClosureTrunk)
 }
 
-// OpenTrunk opens the trunk, but note that CloseTrunk is not available on all vehicle types.
+// OpenTrunk asks the vehicle to open the trunk. It does not close a trunk that is
+// already open. CloseTrunk is not available on all vehicle types.
 func (v *Vehicle) OpenTrunk(ctx context.Context) error {
-	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_MOVE, ClosureTrunk)
+	return v.executeClosureAction(ctx, vcsec.ClosureMoveType_E_CLOSURE_MOVE_TYPE_OPEN, ClosureTrunk)
 }
 
 // CloseTrunk is not available on all vehicle types.
