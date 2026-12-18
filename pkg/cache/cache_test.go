@@ -97,3 +97,18 @@ func TestEviction(t *testing.T) {
 	_ = c.Update("1", generateTestSessions(1))
 	verifyCache(t, c, []int{4, 5, 6, 7, 8})
 }
+
+func TestImportEmptyCacheCanBeUpdated(t *testing.T) {
+	for _, data := range []string{`{}`, `{"vehicles":null}`} {
+		c, err := Import(bytes.NewBufferString(data))
+		if err != nil {
+			t.Fatalf("Import(%s): %v", data, err)
+		}
+		if err := c.Update("vin", generateTestSessions(1)); err != nil {
+			t.Fatalf("Update after Import(%s): %v", data, err)
+		}
+		if _, ok := c.GetEntry("vin"); !ok {
+			t.Errorf("entry missing after Import(%s) and Update", data)
+		}
+	}
+}
