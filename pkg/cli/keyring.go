@@ -151,7 +151,11 @@ func (c *Config) saveKeyToKeyring(key protocol.ECDHPrivateKey) error {
 	}
 
 	scalar := make([]byte, 32)
-	if (nativeKey.D.BitLen()+7)/8 != len(scalar) {
+	// BitLen ignores leading zero bytes, so a valid scalar below 2^248 (about one key in
+	// 256) has a byte length of 31 and was rejected here. FillBytes already left-pads the
+	// value to 32 bytes, so the only things to reject are a zero or negative scalar and one
+	// that cannot fit.
+	if nativeKey.D.Sign() <= 0 || (nativeKey.D.BitLen()+7)/8 > len(scalar) {
 		return fmt.Errorf("invalid private key")
 	}
 
