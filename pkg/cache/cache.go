@@ -61,11 +61,18 @@ func (c *SessionCache) Export(w io.Writer) error {
 
 // ExportToFile writes a SessionCache to disk.
 func (c *SessionCache) ExportToFile(filename string) error {
-	file, err := os.OpenFile(filename, os.O_RDWR|os.O_CREATE, 0644)
+	// The cache holds the session info used to authenticate commands, so only the user who
+	// created it may read it. O_TRUNC because the whole file is being replaced; without it a
+	// smaller export leaves the tail of the previous one behind.
+	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
+
+	// The mode above only applies when the file is created, so a cache written by an earlier
+	// version stays world-readable without this. Best effort: Windows has no permission bits.
+	_ = file.Chmod(0o600)
 
 	return c.Export(file)
 }
