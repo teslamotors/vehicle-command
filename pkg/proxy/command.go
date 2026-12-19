@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -146,6 +147,9 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		if err != nil {
 			return nil, err
 		}
+		if !isWholeNumber(mode) || mode < 0 || mode > 3 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid climate_keeper_mode param")}
+		}
 		override, err := params.getBool("manual_override", false)
 		if err != nil {
 			return nil, err
@@ -157,6 +161,10 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		level, err := params.getNumber("cop_temp", true)
 		if err != nil {
 			return nil, err
+		}
+		// ClimateState_CopActivationTemp is 0 (unspecified) through 3 (high).
+		if !isWholeNumber(level) || level < 0 || level > 3 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid cop_temp param")}
 		}
 		return func(v *vehicle.Vehicle) error {
 			return v.SetCabinOverheatProtectionTemperature(ctx, vehicle.Level(level))
@@ -236,6 +244,13 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		if err != nil {
 			return nil, err
 		}
+		// The car applies its own upper bound, which depends on the connected charger, so the
+		// only checks here are the ones the conversion itself needs: a negative current is not a
+		// request, and a float outside the int32 range does not convert to the value the caller
+		// sent (int32(1e10) is -2147483648).
+		if amps < 0 || amps > math.MaxInt32 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid charging_amps param")}
+		}
 		return func(v *vehicle.Vehicle) error { return v.SetChargingAmps(ctx, int32(amps)) }, nil
 	case "set_scheduled_charging":
 		on, err := params.getBool("enable", true)
@@ -251,6 +266,9 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		limit, err := params.getNumber("percent", true)
 		if err != nil {
 			return nil, err
+		}
+		if limit < 0 || limit > 100 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid percent param")}
 		}
 		return func(v *vehicle.Vehicle) error { return v.ChangeChargeLimit(ctx, int32(limit)) }, nil
 	case "set_scheduled_departure":
@@ -315,6 +333,9 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		if err != nil {
 			return nil, err
 		}
+		if id < 0 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid id param")}
+		}
 		idUint64 := uint64(id)
 		if id == 0 {
 			idUint64 = uint64(time.Now().Unix())
@@ -364,6 +385,9 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		id, err := params.getNumber("id", false)
 		if err != nil {
 			return nil, err
+		}
+		if id < 0 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid id param")}
 		}
 		idUint64 := uint64(id)
 		if id == 0 {
@@ -596,6 +620,12 @@ func (p RequestParameters) getBool(key string, required bool) (bool, error) {
 	return false, missingParamError(key)
 }
 
+// isWholeNumber reports whether a parameter can be used as an integer without silently changing
+// the value the caller sent.
+func isWholeNumber(value float64) bool {
+	return value == math.Trunc(value) && value >= math.MinInt32 && value <= math.MaxInt32
+}
+
 func (p RequestParameters) getNumber(key string, required bool) (float64, error) {
 	value, exists := p[key]
 	if exists {
@@ -661,13 +691,18 @@ func (p RequestParameters) settingForHeatSeatPosition() (map[vehicle.SeatPositio
 	if err != nil {
 		return nil, err
 	}
-	if int(index) < 0 || int(index) >= len(seatPositions) {
+	// A fractional index used to truncate to a whole one, so 2.9 heated seat 2 and -0.5 heated
+	// the front-left seat. Refuse anything that is not a seat index the caller named.
+	if !isWholeNumber(index) || index < 0 || index >= float64(len(seatPositions)) {
 		return nil, errors.New("invalid seat position")
 	}
 
 	level, err := p.getNumber("level", true)
 	if err != nil {
 		return nil, err
+	}
+	if !isWholeNumber(level) || level < float64(vehicle.LevelOff) || level > float64(vehicle.LevelHigh) {
+		return nil, &protocol.NominalError{Details: fmt.Errorf("invalid level param")}
 	}
 
 	return map[vehicle.SeatPosition]vehicle.Level{seatPositions[int(index)]: vehicle.Level(level)}, nil
