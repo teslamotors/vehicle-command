@@ -53,12 +53,41 @@ func unmarshalVCSECResponse(message *universal.RoutableMessage) (*vcsec.FromVCSE
 			if code := status.GetWhitelistOperationStatus().GetWhitelistOperationInformation(); code != vcsec.WhitelistOperationInformation_E_WHITELISTOPERATION_INFORMATION_NONE {
 				return nil, &protocol.KeychainError{Code: code}
 			}
-			if status.GetSignedMessageStatus() == nil {
-				return nil, protocol.ErrUnknown
+			// The vehicle said the command did not run. When it also says why, that reason is the
+			// only description of the failure and has to reach the caller; a nil error here reads
+			// as success.
+			if signedStatus := status.GetSignedMessageStatus(); signedStatus != nil {
+				return nil, signedMessageStatusError(signedStatus.GetSignedMessageInformation())
 			}
+			return nil, protocol.ErrUnknown
 		}
 	}
 	return &fromVCSEC, nil
+}
+
+// signedMessageStatusError turns the fault a VCSEC command status reports into an error. The
+// retriable set mirrors the message-level faults that a retry, possibly after a session update,
+// can remedy.
+func signedMessageStatusError(info vcsec.SignedMessageInformation_E) error {
+	switch info {
+	case vcsec.SignedMessageInformation_E_SIGNEDMESSAGE_INFORMATION_FAULT_NOT_ON_WHITELIST:
+		return protocol.ErrKeyNotPaired
+	case vcsec.SignedMessageInformation_E_SIGNEDMESSAGE_INFORMATION_NONE:
+		return protocol.ErrUnknown
+	}
+	temporary := false
+	switch info {
+	case vcsec.SignedMessageInformation_E_SIGNEDMESSAGE_INFORMATION_FAULT_INCORRECT_EPOCH,
+		vcsec.SignedMessageInformation_E_SIGNEDMESSAGE_INFORMATION_FAULT_TIME_EXPIRED,
+		vcsec.SignedMessageInformation_E_SIGNEDMESSAGE_INFORMATION_FAULT_INVALID_TOKEN,
+		vcsec.SignedMessageInformation_E_SIGNEDMESSAGE_INFORMATION_FAULT_TOKEN_AND_COUNTER_INVALID:
+		temporary = true
+	}
+	return &protocol.CommandError{
+		Err:               fmt.Errorf("vehicle rejected command: %s", info),
+		PossibleSuccess:   false,
+		PossibleTemporary: temporary,
+	}
 }
 
 type isTerminalTest func(fromVCSEC *vcsec.FromVCSECMessage) (bool, error)
