@@ -179,14 +179,15 @@ func (a *Account) Get(ctx context.Context, endpoint string) ([]byte, error) {
 	defer func() {
 		_ = response.Body.Close()
 	}()
-	if response.StatusCode != http.StatusOK {
-		err := fmt.Errorf("http error when sending command to %s: %s", url, response.Status)
-		return nil, err
-	}
 	reader := io.LimitedReader{R: response.Body, N: connector.MaxResponseLength + 1}
 	body, err := io.ReadAll(&reader)
 	if err != nil {
 		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		// The Fleet API puts the reason in the body: an expired token, or the base URL a client in
+		// the wrong region has to use. The status code alone leaves the caller guessing.
+		return nil, &inet.HTTPError{Code: response.StatusCode, Message: string(body)}
 	}
 	if len(body) > connector.MaxResponseLength {
 		return nil, fmt.Errorf("response exceeds maximum length")
