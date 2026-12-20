@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -110,6 +111,33 @@ func GetDays(days string) (int32, error) {
 		}
 	}
 	return mask, nil
+}
+
+// parseChargeLimit reads the PERCENT argument. The value reaches the vehicle as an int32, so a
+// number outside 0-100 would arrive as something else: int32(4294967376) is 80, which looks like a
+// perfectly ordinary charge limit.
+func parseChargeLimit(arg string) (int32, error) {
+	percent, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, fmt.Errorf("error parsing PERCENT")
+	}
+	if percent < 0 || percent > 100 {
+		return 0, fmt.Errorf("%w: PERCENT must be between 0 and 100", ErrCommandLineArgs)
+	}
+	return int32(percent), nil
+}
+
+// parseChargingAmps reads the AMPS argument. The upper bound is the int32 range rather than a
+// current the car accepts, because the latter depends on the connected charger.
+func parseChargingAmps(arg string) (int32, error) {
+	amps, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, fmt.Errorf("error parsing AMPS")
+	}
+	if amps < 0 || amps > math.MaxInt32 {
+		return 0, fmt.Errorf("%w: AMPS must be between 0 and %d", ErrCommandLineArgs, math.MaxInt32)
+	}
+	return int32(amps), nil
 }
 
 func MinutesAfterMidnight(hoursAndMinutes string) (int32, error) {
@@ -597,11 +625,11 @@ var commands = map[string]*Command{
 			{name: "PERCENT", help: "Charging limit"},
 		},
 		handler: func(ctx context.Context, _ *account.Account, car *vehicle.Vehicle, args map[string]string) error {
-			limit, err := strconv.Atoi(args["PERCENT"])
+			limit, err := parseChargeLimit(args["PERCENT"])
 			if err != nil {
-				return fmt.Errorf("error parsing PERCENT")
+				return err
 			}
-			return car.ChangeChargeLimit(ctx, int32(limit))
+			return car.ChangeChargeLimit(ctx, limit)
 		},
 	},
 	"charging-set-amps": {
@@ -612,11 +640,11 @@ var commands = map[string]*Command{
 			{name: "AMPS", help: "Charging current"},
 		},
 		handler: func(ctx context.Context, _ *account.Account, car *vehicle.Vehicle, args map[string]string) error {
-			limit, err := strconv.Atoi(args["AMPS"])
+			limit, err := parseChargingAmps(args["AMPS"])
 			if err != nil {
-				return fmt.Errorf("error parsing AMPS")
+				return err
 			}
-			return car.SetChargingAmps(ctx, int32(limit))
+			return car.SetChargingAmps(ctx, limit)
 		},
 	},
 	"charging-start": {
