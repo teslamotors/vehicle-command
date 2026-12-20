@@ -259,7 +259,7 @@ func NewConnection(ctx context.Context, vin string) (*Connection, error) {
 func NewConnectionFromScanResult(ctx context.Context, vin string, target *ScanResult) (*Connection, error) {
 	var lastError error
 	for {
-		conn, retry, err := tryToConnect(ctx, vin, target)
+		conn, retry, err := connectToVehicle(ctx, vin, target)
 		if err == nil {
 			return conn, nil
 		}
@@ -274,8 +274,22 @@ func NewConnectionFromScanResult(ctx context.Context, vin string, target *ScanRe
 			return nil, err
 		}
 		lastError = err
+		// Backing off keeps a failing adapter from being retried in a tight loop for as long as
+		// the context lasts.
+		select {
+		case <-ctx.Done():
+			return nil, lastError
+		case <-time.After(connectRetryInterval):
+		}
 	}
 }
+
+// connectRetryInterval is the pause between connection attempts.
+const connectRetryInterval = time.Second
+
+// connectToVehicle is the connection attempt the retry loop makes. It is a variable so tests can
+// exercise the loop's pacing without a Bluetooth adapter.
+var connectToVehicle = tryToConnect
 
 func tryToConnect(ctx context.Context, vin string, target *ScanResult) (*Connection, bool, error) {
 	var err error
