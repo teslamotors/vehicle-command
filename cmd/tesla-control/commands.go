@@ -112,6 +112,21 @@ func GetDays(days string) (int32, error) {
 	return mask, nil
 }
 
+// parseMinutesAfterMidnight reads the MINS argument of charging-schedule. The value names a time of
+// day, so 0-1439 is the only range it can mean; MinutesAfterMidnight validates the same range for
+// the HH:MM form. A negative or larger value used to reach the car as whatever the duration
+// multiplication and the int32 conversion produced.
+func parseMinutesAfterMidnight(arg string) (time.Duration, error) {
+	minutes, err := strconv.Atoi(arg)
+	if err != nil {
+		return 0, fmt.Errorf("error parsing minutes")
+	}
+	if minutes < 0 || minutes >= 24*60 {
+		return 0, fmt.Errorf("%w: MINS must be between 0 and 1439", ErrCommandLineArgs)
+	}
+	return time.Duration(minutes) * time.Minute, nil
+}
+
 func MinutesAfterMidnight(hoursAndMinutes string) (int32, error) {
 	components := strings.Split(hoursAndMinutes, ":")
 	if len(components) != 2 {
@@ -643,12 +658,10 @@ var commands = map[string]*Command{
 			{name: "MINS", help: "Time after midnight in minutes"},
 		},
 		handler: func(ctx context.Context, _ *account.Account, car *vehicle.Vehicle, args map[string]string) error {
-			minutesAfterMidnight, err := strconv.Atoi(args["MINS"])
+			chargingTime, err := parseMinutesAfterMidnight(args["MINS"])
 			if err != nil {
-				return fmt.Errorf("error parsing minutes")
+				return err
 			}
-			// Convert minutes to a time.Duration
-			chargingTime := time.Duration(minutesAfterMidnight) * time.Minute
 			return car.ScheduleCharging(ctx, true, chargingTime)
 		},
 	},
