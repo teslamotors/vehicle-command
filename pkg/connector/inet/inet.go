@@ -228,8 +228,13 @@ func (c *Connection) Wakeup(ctx context.Context) error {
 		respJSON, err := c.SendFleetAPICommand(ctx, endpoint, nil)
 		if err == nil {
 			err = json.Unmarshal(respJSON, &response)
-			if err == nil && response.WakeResponse.State == "online" {
-				return nil
+			if err == nil {
+				if response.WakeResponse.State == "online" {
+					return nil
+				}
+				// The API accepted the request before the vehicle was awake and answered with the
+				// state it is still in. That is a transient condition, not a success.
+				err = protocol.NewError("vehicle is not awake: state is "+response.WakeResponse.State, false, true)
 			}
 		}
 
