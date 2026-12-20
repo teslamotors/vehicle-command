@@ -105,6 +105,17 @@ func (c *Connection) rx(p []byte) {
 	}
 }
 
+// blockLengthForMTU is the payload of a single write: the negotiated MTU less the three bytes of
+// write header. The attribute protocol's minimum MTU is ble.DefaultMTU, so a peer that reports less
+// than that has not negotiated anything usable and gets the default; without that floor a small
+// MTU leaves a block length of zero (an empty write, forever) or a negative one (a slice panic).
+func blockLengthForMTU(mtu int) int {
+	if mtu < ble.DefaultMTU {
+		return ble.DefaultMTU - 3
+	}
+	return min(mtu, maxBLEMessageSize) - 3
+}
+
 func (c *Connection) Send(_ context.Context, buffer []byte) error {
 	c.lock.Lock()
 	defer c.lock.Unlock()
@@ -351,7 +362,7 @@ func tryToConnect(ctx context.Context, vin string, target *ScanResult) (*Connect
 		log.Warning("ble: failed to exchange MTU: %s", err)
 		conn.blockLength = ble.DefaultMTU - 3 // Fallback to default MTU size
 	} else {
-		conn.blockLength = min(txMtu, maxBLEMessageSize) - 3 // 3 bytes for header
+		conn.blockLength = blockLengthForMTU(txMtu)
 		log.Debug("MTU size: %d", txMtu)
 	}
 
