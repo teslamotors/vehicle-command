@@ -322,6 +322,11 @@ func (c *Config) PrivateKey() (skey protocol.ECDHPrivateKey, err error) {
 	}
 	if c.KeyFilename != "" {
 		skey, err = protocol.LoadPrivateKey(c.KeyFilename)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			// The caller named this file, so a key it cannot load is an error rather than a
+			// reason to sign with whatever the keyring happens to hold.
+			return nil, fmt.Errorf("failed to load private key from %s: %w", c.KeyFilename, err)
+		}
 	}
 	if skey == nil && c.KeyringKeyName != "" {
 		skey, err = c.LoadKeyFromKeyring()
