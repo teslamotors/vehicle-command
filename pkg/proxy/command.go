@@ -714,6 +714,9 @@ func (p RequestParameters) settingForCoolerSeatPosition() (vehicle.Level, vehicl
 	if err != nil {
 		return 0, 0, err
 	}
+	if !isWholeNumber(position) {
+		return 0, 0, errors.New("invalid seat position")
+	}
 
 	var seat vehicle.SeatPosition
 	switch carserver.HvacSeatCoolerActions_HvacSeatCoolerPosition_E(position) {
@@ -724,10 +727,18 @@ func (p RequestParameters) settingForCoolerSeatPosition() (vehicle.Level, vehicl
 	default:
 		seat = vehicle.SeatUnknown
 	}
+	if seat == vehicle.SeatUnknown {
+		// Cooling an unknown position used to reach SetSeatCooler, which refuses it, so the
+		// failure arrived one step later than the request that caused it.
+		return 0, 0, errors.New("invalid seat position")
+	}
 
 	level, err := p.getNumber("seat_cooler_level", true)
 	if err != nil {
 		return 0, 0, err
+	}
+	if !isWholeNumber(level) || level < 0 || level > float64(vehicle.LevelHigh) {
+		return 0, 0, &protocol.NominalError{Details: fmt.Errorf("invalid seat_cooler_level param")}
 	}
 
 	return vehicle.Level(level - 1), seat, nil

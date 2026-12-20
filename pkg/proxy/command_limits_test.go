@@ -87,3 +87,21 @@ func TestScheduleIdRejectsNegative(t *testing.T) {
 		t.Errorf("add_charge_schedule rejected id=0: %v", err)
 	}
 }
+
+func TestSeatCoolerRejectsFractionalOrUnknownValues(t *testing.T) {
+	for _, position := range []float64{2.9, 5} {
+		if _, err := proxy.ExtractCommandAction(context.Background(), "remote_seat_cooler_request", proxy.RequestParameters{"seat_position": position, "seat_cooler_level": 2.0}); err == nil {
+			t.Errorf("remote_seat_cooler_request accepted seat_position=%v", position)
+		}
+	}
+	for _, level := range []float64{-1, 4, 2.5, 1e10} {
+		if _, err := proxy.ExtractCommandAction(context.Background(), "remote_seat_cooler_request", proxy.RequestParameters{"seat_position": 1.0, "seat_cooler_level": level}); err == nil {
+			t.Errorf("remote_seat_cooler_request accepted seat_cooler_level=%v", level)
+		}
+	}
+	for _, level := range []float64{0, 1, 2, 3} {
+		if _, err := proxy.ExtractCommandAction(context.Background(), "remote_seat_cooler_request", proxy.RequestParameters{"seat_position": 1.0, "seat_cooler_level": level}); err != nil {
+			t.Errorf("remote_seat_cooler_request rejected seat_cooler_level=%v: %v", level, err)
+		}
+	}
+}
