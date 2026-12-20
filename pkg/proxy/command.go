@@ -559,6 +559,11 @@ func ExtractCommandAction(ctx context.Context, command string, params RequestPar
 		if err != nil {
 			return nil, err
 		}
+		// The offset becomes a time.Duration and then an int32 number of seconds, so a negative
+		// delay schedules the update in the past and a large one wraps.
+		if !isWholeNumber(offsetSeconds) || offsetSeconds < 0 {
+			return nil, &protocol.NominalError{Details: fmt.Errorf("invalid offset_sec param")}
+		}
 		return func(v *vehicle.Vehicle) error {
 			return v.ScheduleSoftwareUpdate(ctx, time.Duration(offsetSeconds)*time.Second)
 		}, nil

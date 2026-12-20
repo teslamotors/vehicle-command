@@ -105,3 +105,16 @@ func TestSeatCoolerRejectsFractionalOrUnknownValues(t *testing.T) {
 		}
 	}
 }
+
+func TestSoftwareUpdateRejectsAnOffsetThatIsNotASchedule(t *testing.T) {
+	for _, offset := range []float64{-100, 1e10, 1.5} {
+		if _, err := proxy.ExtractCommandAction(context.Background(), "schedule_software_update", proxy.RequestParameters{"offset_sec": offset}); err == nil {
+			t.Errorf("schedule_software_update accepted offset_sec=%v", offset)
+		}
+	}
+	for _, offset := range []float64{0, 60} {
+		if _, err := proxy.ExtractCommandAction(context.Background(), "schedule_software_update", proxy.RequestParameters{"offset_sec": offset}); err != nil {
+			t.Errorf("schedule_software_update rejected offset_sec=%v: %v", offset, err)
+		}
+	}
+}
