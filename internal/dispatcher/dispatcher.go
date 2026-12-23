@@ -497,12 +497,12 @@ func (d *Dispatcher) Cache() []CacheEntry {
 		if session == nil {
 			continue
 		}
-		encodedInfo := session.export()
+		encodedInfo, createdAt := session.export()
 		if encodedInfo == nil {
 			continue
 		}
 		entry := CacheEntry{
-			CreatedAt:   time.Now(),
+			CreatedAt:   createdAt,
 			Domain:      int(domain),
 			SessionInfo: encodedInfo,
 		}

@@ -85,18 +85,23 @@ func ImportSessionInfo(private ECDHPrivateKey, verifierName, encodedInfo []byte,
 }
 
 // ExportSessionInfo can be used to write session state to disk, allowing for later resumption using
-// ImportSessionInfo.
-func (s *Signer) ExportSessionInfo() ([]byte, error) {
+// ImportSessionInfo, which requires the returned generatedAt time.
+func (s *Signer) ExportSessionInfo() (encodedInfo []byte, generatedAt time.Time, err error) {
+	now := time.Now()
+	clock := now.Sub(s.timeZero)
 	info := signatures.SessionInfo{
 		Counter:   s.counter,
 		PublicKey: s.verifierPublicBytes[:],
 		Epoch:     s.epoch[:],
-		ClockTime: s.timestamp(),
+		ClockTime: uint32(clock / time.Second),
 	}
 	if s.SupportsDetached {
 		info.Flags |= 1 << signatures.SessionInfoFlags_SESSION_INFO_FLAG_SUPPORTS_DETACHED_ENCRYPTION
 	}
-	return proto.Marshal(&info)
+	encodedInfo, err = proto.Marshal(&info)
+	// Account for the fraction of a second that ClockTime can't represent. Otherwise, the clock
+	// estimate falls further behind each time a session is exported and imported.
+	return encodedInfo, now.Add(-(clock % time.Second)), err
 }
 
 // UpdateSessionInfo allows s to resync session state with a Verifier.
