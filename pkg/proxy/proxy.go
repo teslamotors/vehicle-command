@@ -437,6 +437,10 @@ func (p *Proxy) handleFleetTelemetryConfig(acct *account.Account, w http.Respons
 		writeJSONError(w, http.StatusBadRequest, fmt.Errorf("could not parse JSON body: %s", err))
 		return
 	}
+	if params.Config == nil {
+		writeJSONError(w, http.StatusBadRequest, errors.New("missing config param"))
+		return
+	}
 
 	// Let the server validate the VINs and config, the proxy just needs to sign
 	if _, ok := params.Config["aud"]; ok {
