@@ -113,6 +113,10 @@ func (s *Signer) UpdateSessionInfo(info *signatures.SessionInfo) error {
 		copy(s.epoch[:], info.Epoch)
 		s.setTime = info.ClockTime
 		s.timeZero = epochStartTime(info.ClockTime)
+		// The protocol only promises this flag in handshake responses, so don't rely on its absence.
+		if info.GetFlags()&(1<<signatures.SessionInfoFlags_SESSION_INFO_FLAG_SUPPORTS_DETACHED_ENCRYPTION) != 0 {
+			s.SupportsDetached = true
+		}
 	}
 	return nil
 }
