@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -116,6 +117,7 @@ func main() {
 		return
 	}
 	config.ReadFromEnvironment()
+	config.CacheFilename = "" // This program does not connect to vehicles
 
 	if flag.NArg() != 1 {
 		usage(os.Stderr)
@@ -152,6 +154,10 @@ func main() {
 					return
 				}
 				status = 0
+				return
+			}
+			if !errors.Is(err, cli.ErrKeyNotFound) && !errors.Is(err, os.ErrNotExist) {
+				writeErr("Failed to check for an existing key: %s", err)
 				return
 			}
 		}
