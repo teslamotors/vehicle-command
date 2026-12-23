@@ -225,7 +225,21 @@ func writeJSONError(w http.ResponseWriter, code int, err error) {
 	w.Write(jsonBytes)
 }
 
+// removeConnectionHeaders removes headers that only apply to a single connection, including any
+// that the sender named in its Connection header (RFC 9110, section 7.6.1).
+func removeConnectionHeaders(header http.Header) {
+	for _, value := range header.Values("Connection") {
+		for _, name := range strings.Split(value, ",") {
+			header.Del(strings.TrimSpace(name))
+		}
+	}
+	for _, name := range connectionHeaders {
+		header.Del(name)
+	}
+}
+
 var connectionHeaders = []string{
+	"Connection",
 	"Proxy-Connection",
 	"Keep-Alive",
 	"Transfer-Encoding",
@@ -245,10 +259,7 @@ func (p *Proxy) forwardRequest(acct *account.Account, w http.ResponseWriter, req
 		return
 	}
 	proxyReq.Header = req.Header.Clone()
-	// Remove per-hop headers
-	for _, hdr := range connectionHeaders {
-		proxyReq.Header.Del(hdr)
-	}
+	removeConnectionHeaders(proxyReq.Header)
 
 	clientIP, _, err := net.SplitHostPort(req.RemoteAddr)
 	if err != nil {
@@ -331,9 +342,7 @@ func (p *Proxy) forwardRequest(acct *account.Account, w http.ResponseWriter, req
 				proxyReq.Body = io.NopCloser(bytes.NewBuffer(requestBody))
 			}
 		} else {
-			for _, hdr := range connectionHeaders {
-				result.Header.Del(hdr)
-			}
+			removeConnectionHeaders(result.Header)
 			outHeader := w.Header()
 			for name, value := range result.Header {
 				outHeader[name] = value

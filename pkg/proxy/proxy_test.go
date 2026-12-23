@@ -367,6 +367,7 @@ func TestForwardRequest(t *testing.T) {
 		header := make(http.Header)
 		header.Set("X-Upstream", "yes")
 		header.Set("Keep-Alive", "timeout=5")
+		header.Set("Connection", "close")
 		return jsonResponse(http.StatusOK, `{"ok":true}`, header), nil
 	})
 
@@ -388,8 +389,8 @@ func TestForwardRequest(t *testing.T) {
 	if rec.Header().Get("X-Upstream") != "yes" {
 		t.Fatal("missing upstream header")
 	}
-	if rec.Header().Get("Keep-Alive") != "" {
-		t.Fatal("hop-by-hop header should be stripped from response")
+	if rec.Header().Get("Keep-Alive") != "" || rec.Header().Get("Connection") != "" {
+		t.Fatal("hop-by-hop headers should be stripped from response")
 	}
 	if gotReq == nil {
 		t.Fatal("upstream request not captured")
@@ -405,6 +406,35 @@ func TestForwardRequest(t *testing.T) {
 	}
 	if string(gotBody) != `{"hello":"world"}` {
 		t.Fatalf("body = %q", gotBody)
+	}
+}
+
+func TestForwardRequestStripsConnectionHeader(t *testing.T) {
+	// Use a real HTTP/2 server because Go's HTTP/2 client rejects most Connection headers.
+	var gotHeader http.Header
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		gotHeader = req.Header
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+
+	p := newTestProxy(t)
+	p.client = server.Client()
+	p.updateDomainForSubject(testSubject, server.Listener.Addr().String())
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/1/vehicles", nil)
+	req.Header.Set("Authorization", authHeader())
+	req.Header.Set("Connection", "upgrade, X-Hop")
+	req.Header.Set("X-Hop", "1")
+	p.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if gotHeader.Get("X-Hop") != "" {
+		t.Fatal("header named by Connection should be stripped from request")
 	}
 }
 
