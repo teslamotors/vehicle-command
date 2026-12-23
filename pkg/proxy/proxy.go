@@ -281,6 +281,10 @@ func (p *Proxy) forwardRequest(acct *account.Account, w http.ResponseWriter, req
 			return
 		}
 		proxyReq.Body = io.NopCloser(bytes.NewBuffer(requestBody))
+		// Allow net/http to resend the request if the server closes a reused connection.
+		proxyReq.GetBody = func() (io.ReadCloser, error) {
+			return io.NopCloser(bytes.NewBuffer(requestBody)), nil
+		}
 	}
 
 	for {

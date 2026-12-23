@@ -426,6 +426,30 @@ func TestForwardRequestAddsXFFWhenMissing(t *testing.T) {
 	}
 }
 
+func TestForwardRequestRetriesClosedConnection(t *testing.T) {
+	var clients sync.Map
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, reused := clients.LoadOrStore(r.RemoteAddr, true); reused {
+			panic(http.ErrAbortHandler) // Close the connection without sending a response
+		}
+		fmt.Fprintln(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+
+	p := newTestProxy(t)
+	p.client = srv.Client()
+	p.updateDomainForSubject(testSubject, srv.Listener.Addr().String())
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/1/vehicles", nil)
+		req.Header.Set("Authorization", authHeader())
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: status=%d body=%s", i+1, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestForwardRequestUsesCachedDomain(t *testing.T) {
 	p := newTestProxy(t)
 	p.updateDomainForSubject(testSubject, "cached.example.tesla.com")
