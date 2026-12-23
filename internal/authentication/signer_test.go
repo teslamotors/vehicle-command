@@ -310,6 +310,25 @@ func TestExportImportPreservesDetachedSupport(t *testing.T) {
 	}
 }
 
+func TestUpdateSessionInfoDetachedSupport(t *testing.T) {
+	verifier, signer := getVerifierAndSigner(t, 0)
+	challenge := []byte("challenge")
+	// Session info without the flag must not turn detached encryption off again.
+	for _, flags := range []uint32{DefaultVerifierFlags, 0} {
+		verifier.Flags = flags
+		info, tag, err := verifier.SignedSessionInfo(challenge)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := signer.UpdateSignedSessionInfo(challenge, info, tag); err != nil {
+			t.Fatal(err)
+		}
+		if !signer.SupportsDetached {
+			t.Errorf("Expected detached encryption support after session info with flags=%d", flags)
+		}
+	}
+}
+
 func TestImportWrongTime(t *testing.T) {
 	verifier, signer := getGCMVerifierAndSigner(t)
 	_, skey := getVerifierAndSignerKeys(t)
