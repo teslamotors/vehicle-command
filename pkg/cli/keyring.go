@@ -124,7 +124,7 @@ func (c *Config) LoadKeyFromKeyring() (protocol.ECDHPrivateKey, error) {
 	}
 	item, err := kr.Get(keyringKeyService + "." + c.KeyringKeyName)
 	if err != nil {
-		return nil, fmt.Errorf("could not load key: %s", err)
+		return nil, fmt.Errorf("could not load key: %w", err)
 	}
 	keyBytes := item.Data
 	key := protocol.UnmarshalECDHPrivateKey(keyBytes)
