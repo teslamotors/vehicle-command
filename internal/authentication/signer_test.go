@@ -266,7 +266,7 @@ func TestExportImport(t *testing.T) {
 	}
 	runVerifyTest(t, verifier, message, errCodeOk, false)
 
-	cache, err := signer.ExportSessionInfo()
+	cache, _, err := signer.ExportSessionInfo()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestExportImportPreservesDetachedSupport(t *testing.T) {
 		if signer.SupportsDetached != supportsDetached {
 			t.Fatalf("Expected SupportsDetached=%v from session info", supportsDetached)
 		}
-		cache, err := signer.ExportSessionInfo()
+		cache, _, err := signer.ExportSessionInfo()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -319,7 +319,7 @@ func TestImportWrongTime(t *testing.T) {
 	}
 	runVerifyTest(t, verifier, message, errCodeOk, false)
 
-	cache, err := signer.ExportSessionInfo()
+	cache, _, err := signer.ExportSessionInfo()
 	if err != nil {
 		t.Fatal(err)
 	}

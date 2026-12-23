@@ -97,17 +97,17 @@ func (s *session) authorize(ctx context.Context, command *universal.RoutableMess
 	}
 }
 
-func (s *session) export() []byte {
+func (s *session) export() (info []byte, createdAt time.Time) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 	if s.ctx == nil {
-		return nil
+		return nil, time.Time{}
 	}
-	info, err := s.ctx.ExportSessionInfo()
+	info, createdAt, err := s.ctx.ExportSessionInfo()
 	if err != nil {
-		return nil
+		return nil, time.Time{}
 	}
-	return info
+	return info, createdAt
 }
 
 // processHello verifies a session info message from the vehicle.

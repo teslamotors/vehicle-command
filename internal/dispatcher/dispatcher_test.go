@@ -1050,6 +1050,18 @@ func TestCache(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Loading a session must not change the estimate of when the vehicle's clock read zero.
+	clockStart := func(entry CacheEntry) time.Time {
+		var info signatures.SessionInfo
+		if err := proto.Unmarshal(entry.SessionInfo, &info); err != nil {
+			t.Fatal(err)
+		}
+		return entry.CreatedAt.Add(-time.Duration(info.ClockTime) * time.Second)
+	}
+	if want, got := clockStart(cache[0]), clockStart(dispatcher.Cache()[0]); !got.Equal(want) {
+		t.Errorf("Clock estimate moved by %s", want.Sub(got))
+	}
+
 	if err := dispatcher.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
