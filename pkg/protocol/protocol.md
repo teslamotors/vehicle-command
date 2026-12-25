@@ -862,10 +862,10 @@ final response; clients that use BLE will need to implement special logic to
 determine what responses are final, as described below.
 
 If the client sent a request to pair a new key using the NFC card, then VCSEC
-sends `FromVSCEC.commandStatus.operationStatus = OPERATIONSTATUS_WAIT` to
+sends `FromVCSEC.commandStatus.operationStatus = OPERATIONSTATUS_WAIT` to
 indicate it is waiting for the NFC card tap.
 
-For other requests, `OPERATIONSTATUS_WAIT` indicates VSCEC is busy with some
+For other requests, `OPERATIONSTATUS_WAIT` indicates VCSEC is busy with some
 other request and the client should retry after a short delay.
 
 Other values of `FromVCSEC.commandStatus.operationStatus` can be ignored. In
