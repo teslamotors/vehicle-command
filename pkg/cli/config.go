@@ -205,7 +205,7 @@ func (c *Config) RegisterCommandLineFlags() {
 		}
 		sort.Strings(names)
 		flag.Var(&c.BackendType, "keyring-type", "Keyring `type` ("+strings.Join(names, "|")+"). Defaults to $TESLA_KEYRING_TYPE.")
-		flag.StringVar(&c.Backend.FileDir, "keyring-file-dir", keyringDirectory, "keyring `directory` for file-backed keyring types")
+		flag.StringVar(&c.Backend.FileDir, "keyring-file-dir", "", "keyring `directory` for file-backed keyring types. Defaults to $TESLA_KEYRING_PATH then "+keyringDirectory+".")
 		flag.BoolVar(&c.Debug, "keyring-debug", false, "Enable keyring debug logging")
 	}
 	c.registerCommandLineFlagsOsSpecific()

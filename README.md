@@ -119,6 +119,8 @@ The following environment variables can used in lieu of command-line flags.
    `-keyring-type` flag documentation. Consult [keyring
    documentation](https://github.com/99designs/keyring/#readme) for details on
    each option.
+ * `TESLA_KEYRING_PATH` specifies the directory used by the `file` keyring type.
+   Defaults to `~/.tesla_keys`.
  * `TESLA_VIN` specifies a vehicle identification number. You can find your VIN
    under Controls > Software in your vehicle's UI. (Despite the name, VINs
    contain both letters and numbers).

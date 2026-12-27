@@ -76,7 +76,11 @@ func (c *Config) getPassword(prompt string) (string, error) {
 }
 
 func (c *Config) openKeyring() (keyring.Keyring, error) {
-	return keyring.Open(c.Backend)
+	backend := c.Backend
+	if backend.FileDir == "" {
+		backend.FileDir = keyringDirectory
+	}
+	return keyring.Open(backend)
 }
 
 // LoadTokenFromKeyring loads an OAuth token from the system keyring.
