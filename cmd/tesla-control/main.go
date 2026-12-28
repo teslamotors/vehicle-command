@@ -57,6 +57,20 @@ func Usage() {
 	}
 }
 
+func runHelp(args []string) int {
+	if len(args) == 0 {
+		Usage()
+		return 0
+	}
+	info, ok := commands[args[0]]
+	if !ok {
+		writeErr("Unrecognized command: %s", args[0])
+		return 1
+	}
+	info.Usage(args[0])
+	return 0
+}
+
 func runCommand(acct *account.Account, car *vehicle.Vehicle, args []string, timeout time.Duration) int {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -135,17 +149,7 @@ func main() {
 	args := flag.Args()
 	if len(args) > 0 {
 		if args[0] == "help" {
-			if len(args) == 1 {
-				Usage()
-				return
-			}
-			info, ok := commands[args[1]]
-			if !ok {
-				writeErr("Unrecognized command: %s", args[1])
-				return
-			}
-			info.Usage(args[1])
-			status = 0
+			status = runHelp(args[1:])
 			return
 		}
 		if err := configureFlags(config, args[0], forceBLE); err != nil {
