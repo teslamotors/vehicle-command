@@ -208,6 +208,78 @@ func TestSignerCounterRollover(t *testing.T) {
 	checkError(t, err, errCodeInvalidToken)
 }
 
+func TestSignerCounterRolloverHMACAndDetached(t *testing.T) {
+	t.Run("HMAC", func(t *testing.T) {
+		verifier, signer := getHMACVerifierAndSigner(t)
+		info, err := verifier.SessionInfo()
+		if err != nil {
+			t.Fatalf("Error creating session info: %s", err)
+		}
+		info.Counter = 0xFFFFFFFF
+		if err := signer.UpdateSessionInfo(info); err != nil {
+			t.Fatalf("Failed to update session info: %s", err)
+		}
+
+		message := getTestMessage()
+		err = signer.AuthorizeHMAC(message, time.Second)
+		checkError(t, err, errCodeInvalidToken)
+		if message.GetSignatureData() != nil {
+			t.Errorf("Expected SignatureData to remain nil on counter rollover")
+		}
+		if signer.counter != 0xFFFFFFFF {
+			t.Errorf("Expected counter to remain 0xFFFFFFFF, got %#x", signer.counter)
+		}
+
+		// Signer must remain locked in rollover state and never wrap counter to 0.
+		message = getTestMessage()
+		err = signer.AuthorizeHMAC(message, time.Second)
+		checkError(t, err, errCodeInvalidToken)
+	})
+
+	t.Run("Detached", func(t *testing.T) {
+		verifier, signer := getGCMVerifierAndSigner(t)
+		info, err := verifier.SessionInfo()
+		if err != nil {
+			t.Fatalf("Error creating session info: %s", err)
+		}
+		info.Counter = 0xFFFFFFFF
+		if err := signer.UpdateSessionInfo(info); err != nil {
+			t.Fatalf("Failed to update session info: %s", err)
+		}
+
+		// Valid VCSEC envelope: field 1 (bytes) containing "hello".
+		validVCSEC := []byte{0x0a, 0x05, 'h', 'e', 'l', 'l', 'o'}
+		newMsg := func() *universal.RoutableMessage {
+			return &universal.RoutableMessage{
+				ToDestination: &universal.Destination{
+					SubDestination: &universal.Destination_Domain{Domain: testVerifierDomain},
+				},
+				Payload: &universal.RoutableMessage_ProtobufMessageAsBytes{
+					ProtobufMessageAsBytes: append([]byte{}, validVCSEC...),
+				},
+			}
+		}
+
+		msg := newMsg()
+		err = signer.EncryptDetach(msg, time.Second)
+		checkError(t, err, errCodeInvalidToken)
+		if msg.GetSignatureData() != nil {
+			t.Errorf("Expected SignatureData to remain nil on counter rollover")
+		}
+		if signer.counter != 0xFFFFFFFF {
+			t.Errorf("Expected counter to remain 0xFFFFFFFF, got %#x", signer.counter)
+		}
+
+		// AuthorizeHMAC upgrades to detached encryption when SupportsDetached is set.
+		err = signer.AuthorizeHMAC(newMsg(), time.Second)
+		checkError(t, err, errCodeInvalidToken)
+
+		// Signer must remain locked in rollover state.
+		err = signer.EncryptDetach(newMsg(), time.Second)
+		checkError(t, err, errCodeInvalidToken)
+	})
+}
+
 func TestNewAuthenticatedSigner(t *testing.T) {
 	id := []byte("mycar")
 	challenge := []byte("challenge")

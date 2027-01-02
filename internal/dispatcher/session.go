@@ -59,41 +59,29 @@ func (s *session) decrypt(message *universal.RoutableMessage, handler *receiver)
 }
 
 func (s *session) authorize(ctx context.Context, command *universal.RoutableMessage, method connector.AuthMethod) error {
-	var err error
 	lifetime := defaultExpiration
 	if deadline, ok := ctx.Deadline(); ok {
 		lifetime = time.Until(deadline)
 	}
-	for {
-		attempted := false
-		select {
-		case <-s.readySignal:
-			// Prevent a race condition where the goroutine may unblock but the
-			// session becomes invalid before it authorizes the command.
-			s.lock.Lock()
-			if s.ctx != nil && s.ready {
-				switch method {
-				case connector.AuthMethodNone:
-					err = nil
-				case connector.AuthMethodGCM:
-					err = s.ctx.Encrypt(command, lifetime)
-				case connector.AuthMethodHMAC:
-					err = s.ctx.AuthorizeHMAC(command, lifetime)
-				default:
-					return errors.New("unrecognized authentication method")
-				}
-				attempted = true
-			}
-			s.lock.Unlock()
-			if err != nil {
-				// Retry until caller cancels context
-				err = nil
-			} else if attempted {
-				return nil
-			}
-		case <-ctx.Done():
-			return ctx.Err()
+	select {
+	case <-s.readySignal:
+		s.lock.Lock()
+		defer s.lock.Unlock()
+		if s.ctx == nil || !s.ready {
+			return protocol.ErrNoSession
 		}
+		switch method {
+		case connector.AuthMethodNone:
+			return nil
+		case connector.AuthMethodGCM:
+			return s.ctx.Encrypt(command, lifetime)
+		case connector.AuthMethodHMAC:
+			return s.ctx.AuthorizeHMAC(command, lifetime)
+		default:
+			return errors.New("unrecognized authentication method")
+		}
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

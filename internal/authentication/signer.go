@@ -170,15 +170,25 @@ func (s *Signer) encryptWithCounter(message *universal.RoutableMessage, expiresI
 	return err
 }
 
+const maxCounter = 0xFFFFFFFF
+
+func (s *Signer) nextCounter() (uint32, error) {
+	if s.counter == maxCounter {
+		return 0, newError(errCodeInvalidToken, "counter rollover")
+	}
+	s.counter++
+	return s.counter, nil
+}
+
 // Encrypt message's payload in-place.
 // This method adds (authenticated) metadata to the message as well, including the provided
 // expiration time.
 func (s *Signer) Encrypt(message *universal.RoutableMessage, expiresIn time.Duration) error {
-	if s.counter == 0xFFFFFFFF {
-		return newError(errCodeInvalidToken, "counter rollover")
+	counter, err := s.nextCounter()
+	if err != nil {
+		return err
 	}
-	s.counter++
-	return s.encryptWithCounter(message, expiresIn, s.counter)
+	return s.encryptWithCounter(message, expiresIn, counter)
 }
 
 // EncryptDetach keeps the high-level command as authenticated plaintext (e.g., "set pin") but
@@ -225,9 +235,12 @@ func (s *Signer) EncryptDetach(message *universal.RoutableMessage, expiresIn tim
 }
 
 func (s *Signer) addDetachedAuthentication(message *universal.RoutableMessage, prefix, payload []byte, expiresIn time.Duration) error {
-	s.counter++
+	counter, err := s.nextCounter()
+	if err != nil {
+		return err
+	}
 	gcmData := signatures.AES_GCM_Detached_Signature_Data{
-		Counter:   s.counter,
+		Counter:   counter,
 		ExpiresAt: uint32(time.Now().Add(expiresIn).Sub(s.timeZero) / time.Second),
 		Prefix:    append([]byte{}, prefix...),
 	}
@@ -241,7 +254,6 @@ func (s *Signer) addDetachedAuthentication(message *universal.RoutableMessage, p
 	}
 
 	var ciphertext []byte
-	var err error
 	gcmData.Nonce, ciphertext, gcmData.Tag, err = s.session.Encrypt(payload, meta.Checksum(nil))
 	if err != nil {
 		return err
@@ -278,13 +290,15 @@ func (s *Signer) AuthorizeHMAC(message *universal.RoutableMessage, expiresIn tim
 	if s.SupportsDetached {
 		return s.EncryptDetach(message, expiresIn)
 	}
-	s.counter++
+	counter, err := s.nextCounter()
+	if err != nil {
+		return err
+	}
 	hmacData := signatures.HMAC_Personalized_Signature_Data{
-		Counter:   s.counter,
+		Counter:   counter,
 		ExpiresAt: uint32(time.Now().Add(expiresIn).Sub(s.timeZero) / time.Second),
 	}
 	hmacData.Epoch = append(hmacData.Epoch, s.epoch[:]...)
-	var err error
 	hmacData.Tag, err = s.hmacTag(message, &hmacData)
 
 	message.SubSigData = &universal.RoutableMessage_SignatureData{

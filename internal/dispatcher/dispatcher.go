@@ -131,28 +131,31 @@ func (d *Dispatcher) tryStartSession(ctx context.Context, s *session, domain uni
 func (d *Dispatcher) StartSessions(ctx context.Context, domains []universal.Domain) error {
 	aggregateContext, cancel := context.WithCancel(ctx)
 	defer cancel()
-	results := make(chan error)
 	if domains == nil {
 		domains = []universal.Domain{
 			universal.Domain_DOMAIN_VEHICLE_SECURITY,
 			universal.Domain_DOMAIN_INFOTAINMENT,
 		}
 	}
+	results := make(chan error, len(domains))
 	for _, domain := range domains {
 		go func(dom universal.Domain) {
 			results <- d.StartSession(aggregateContext, dom)
 		}(domain)
 	}
-	var err error
+	var canceledErr error
 	for i := 0; i < len(domains); i++ {
-		err = <-results
+		err := <-results
 		// The aggregateContext is canceled if one of the handshakes fails. We don't want to return
 		// the Canceled error if ErrProtocolNotSupported is present.
-		if err != nil && !errors.Is(err, context.Canceled) {
-			return err
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				return err
+			}
+			canceledErr = err
 		}
 	}
-	return err
+	return canceledErr
 }
 
 func (d *Dispatcher) createHandler(key *receiverKey, id []byte) *receiver {

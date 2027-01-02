@@ -32,3 +32,10 @@ func TestVerify(t *testing.T) {
 		t.Fatalf("invalid type or value for foo: %v", foo)
 	}
 }
+
+func TestSignMessageNilClaims(t *testing.T) {
+	_, skey := getVerifierAndSignerKeys(t)
+	if _, err := SignMessage(skey, nil, "com.tesla.fleet.TelemetryClient"); err == nil {
+		t.Fatal("expected error for nil claims")
+	}
+}
