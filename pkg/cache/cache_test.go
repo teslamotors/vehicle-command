@@ -2,7 +2,11 @@ package cache
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,4 +100,49 @@ func TestEviction(t *testing.T) {
 	// Older entry doesn't evict newer entry
 	_ = c.Update("1", generateTestSessions(1))
 	verifyCache(t, c, []int{4, 5, 6, 7, 8})
+}
+
+func TestExportToFileTruncatesExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+
+	large := generateTestCache(t, 5)
+	if err := large.ExportToFile(path); err != nil {
+		t.Fatalf("ExportToFile(large): %v", err)
+	}
+
+	small := generateTestCache(t, 1)
+	if err := small.ExportToFile(path); err != nil {
+		t.Fatalf("ExportToFile(small): %v", err)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	var decoded SessionCache
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("exported file contains trailing garbage or invalid JSON: %v (raw=%q)", err, raw)
+	}
+	verifyCache(t, &decoded, []int{0})
+}
+
+func TestNilVehiclesMapUpdate(t *testing.T) {
+	t.Run("zero value cache", func(t *testing.T) {
+		var c SessionCache
+		if err := c.Update("0", generateTestSessions(0)); err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		verifyCache(t, &c, []int{0})
+	})
+
+	t.Run("imported null vehicles", func(t *testing.T) {
+		c, err := Import(strings.NewReader(`{"vehicles":null}`))
+		if err != nil {
+			t.Fatalf("Import: %v", err)
+		}
+		if err := c.Update("0", generateTestSessions(0)); err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		verifyCache(t, c, []int{0})
+	})
 }

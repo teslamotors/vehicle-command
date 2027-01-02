@@ -2,15 +2,21 @@ package vehicle
 
 import (
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/teslamotors/vehicle-command/internal/dispatcher"
 	"github.com/teslamotors/vehicle-command/pkg/connector"
 	"github.com/teslamotors/vehicle-command/pkg/protocol"
 
+	"github.com/teslamotors/vehicle-command/pkg/protocol/protobuf/signatures"
 	universal "github.com/teslamotors/vehicle-command/pkg/protocol/protobuf/universalmessage"
 )
 
@@ -18,7 +24,9 @@ type testReceiever struct {
 	parent *testSender
 }
 
-func (r *testReceiever) Close() {}
+func (r *testReceiever) Close() {
+	r.parent.closedReceivers.Add(1)
+}
 
 func (r *testReceiever) Recv() <-chan *universal.RoutableMessage {
 	r.parent.lock.Lock()
@@ -44,6 +52,7 @@ type testSender struct {
 	errQueue  []error
 
 	ConnectionErrors []error
+	closedReceivers  atomic.Int32
 }
 
 func (s *testSender) StartSessions(_ context.Context, _ []universal.Domain) error {
@@ -308,4 +317,58 @@ func TestVehicleRetryFail(t *testing.T) {
 	if errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Unexpected error: %s", err)
 	}
+}
+
+func TestVehicleSessionInfoClosesReceiver(t *testing.T) {
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("success", func(t *testing.T) {
+		vehicle, dispatch := newTestVehicle()
+		if err := vehicle.Connect(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		defer vehicle.Disconnect()
+
+		encodedInfo, err := proto.Marshal(&signatures.SessionInfo{Counter: 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dispatch.EnqueueResponse(t, &universal.RoutableMessage{
+			Payload: &universal.RoutableMessage_SessionInfo{
+				SessionInfo: encodedInfo,
+			},
+		})
+
+		info, err := vehicle.SessionInfo(context.Background(), key.PublicKey(), universal.Domain_DOMAIN_INFOTAINMENT)
+		if err != nil {
+			t.Fatalf("SessionInfo failed: %v", err)
+		}
+		if info.GetCounter() != 7 {
+			t.Fatalf("counter = %d, want 7", info.GetCounter())
+		}
+		if got := dispatch.closedReceivers.Load(); got != 1 {
+			t.Fatalf("closed receivers = %d, want 1", got)
+		}
+	})
+
+	t.Run("canceled", func(t *testing.T) {
+		vehicle, dispatch := newTestVehicle()
+		if err := vehicle.Connect(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		defer vehicle.Disconnect()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		if _, err := vehicle.SessionInfo(ctx, key.PublicKey(), universal.Domain_DOMAIN_INFOTAINMENT); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		if got := dispatch.closedReceivers.Load(); got != 1 {
+			t.Fatalf("closed receivers = %d, want 1", got)
+		}
+	})
 }

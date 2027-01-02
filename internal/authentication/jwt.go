@@ -42,6 +42,9 @@ func (s *SigningMethodSchnorrP256) Alg() string {
 }
 
 func SignMessage(privateKey ECDHPrivateKey, message jwt.MapClaims, audience string) (string, error) {
+	if message == nil {
+		return "", newError(errCodeBadParameter, "missing message claims")
+	}
 	message["iss"] = base64.StdEncoding.EncodeToString(privateKey.PublicBytes())
 	message["aud"] = audience
 	token := jwt.New(&tss256)

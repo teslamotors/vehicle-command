@@ -106,6 +106,9 @@ func (c *Connection) rx(p []byte) {
 }
 
 func (c *Connection) Send(_ context.Context, buffer []byte) error {
+	if len(buffer) > maxBLEMessageSize {
+		return protocol.NewError(fmt.Sprintf("ble: message size %d exceeds maximum of %d bytes", len(buffer), maxBLEMessageSize), false, false)
+	}
 	c.lock.Lock()
 	defer c.lock.Unlock()
 
@@ -114,6 +117,9 @@ func (c *Connection) Send(_ context.Context, buffer []byte) error {
 	out = append(out, uint8(len(buffer)>>8), uint8(len(buffer)))
 	out = append(out, buffer...)
 	blockLength := c.blockLength
+	if blockLength <= 0 {
+		blockLength = ble.DefaultMTU - 3
+	}
 	for len(out) > 0 {
 		if blockLength > len(out) {
 			blockLength = len(out)
@@ -309,6 +315,12 @@ func tryToConnect(ctx context.Context, vin string, target *ScanResult) (*Connect
 	if err != nil {
 		return nil, true, fmt.Errorf("ble: failed to dial for %s (%s): %s", vin, localName, err)
 	}
+	connected := false
+	defer func() {
+		if !connected {
+			_ = client.CancelConnection()
+		}
+	}()
 
 	log.Debug("Discovering services %s...", client.Addr())
 	services, err := client.DiscoverServices([]ble.UUID{vehicleServiceUUID})
@@ -350,11 +362,15 @@ func tryToConnect(ctx context.Context, vin string, target *ScanResult) (*Connect
 	if err != nil {
 		log.Warning("ble: failed to exchange MTU: %s", err)
 		conn.blockLength = ble.DefaultMTU - 3 // Fallback to default MTU size
+	} else if txMtu <= 3 {
+		log.Warning("ble: invalid MTU size %d; falling back to default", txMtu)
+		conn.blockLength = ble.DefaultMTU - 3
 	} else {
 		conn.blockLength = min(txMtu, maxBLEMessageSize) - 3 // 3 bytes for header
 		log.Debug("MTU size: %d", txMtu)
 	}
 
+	connected = true
 	log.Info("Connected to vehicle BLE")
 	return &conn, false, nil
 }

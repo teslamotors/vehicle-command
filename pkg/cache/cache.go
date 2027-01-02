@@ -37,6 +37,9 @@ func Import(r io.Reader) (*SessionCache, error) {
 	if err := decoder.Decode(&cache); err != nil {
 		return nil, err
 	}
+	if cache.Vehicles == nil {
+		cache.Vehicles = make(map[string][]dispatcher.CacheEntry)
+	}
 	return &cache, nil
 }
 
@@ -61,7 +64,7 @@ func (c *SessionCache) Export(w io.Writer) error {
 
 // ExportToFile writes a SessionCache to disk.
 func (c *SessionCache) ExportToFile(filename string) error {
-	file, err := os.OpenFile(filename, os.O_RDWR|os.O_CREATE, 0644)
+	file, err := os.OpenFile(filename, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0644)
 	if err != nil {
 		return err
 	}
@@ -77,6 +80,9 @@ func (c *SessionCache) Update(vin string, sessions []dispatcher.CacheEntry) erro
 	c.lock.Lock()
 	defer c.lock.Unlock()
 
+	if c.Vehicles == nil {
+		c.Vehicles = make(map[string][]dispatcher.CacheEntry)
+	}
 	c.Vehicles[vin] = sessions
 	if c.MaxEntries > 0 && len(c.Vehicles) > c.MaxEntries {
 		// TODO: Replace with a proper cache

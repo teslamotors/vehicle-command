@@ -1095,6 +1095,28 @@ func TestHandleFleetTelemetryConfigErrors(t *testing.T) {
 			t.Fatalf("body=%s", rec.Body.String())
 		}
 	})
+
+	t.Run("missing config", func(t *testing.T) {
+		p := newTestProxy(t)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/1/vehicles/fleet_telemetry_config", strings.NewReader(`{"vins":["`+testVIN+`"]}`))
+		req.Header.Set("Authorization", authHeader())
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("null config", func(t *testing.T) {
+		p := newTestProxy(t)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/1/vehicles/fleet_telemetry_config", strings.NewReader(`{"vins":["`+testVIN+`"],"config":null}`))
+		req.Header.Set("Authorization", authHeader())
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	})
 }
 
 type failingKey struct{}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -1066,5 +1067,181 @@ func TestCache(t *testing.T) {
 		checkFault(t, message, universal.MessageFault_E_MESSAGEFAULT_ERROR_NONE)
 	case <-ctx.Done():
 		t.Errorf("Timed out waiting for response")
+	}
+}
+
+func TestSessionAuthorizeUnrecognizedMethodReleasesLock(t *testing.T) {
+	dispatcher, conn := getTestSetup(t)
+	defer conn.Close()
+	defer dispatcher.Stop()
+
+	s := dispatcher.sessions[testDomain]
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	if err := s.authorize(ctx, testCommand(), connector.AuthMethod(99)); err == nil {
+		t.Fatal("Expected error for unrecognized authentication method")
+	}
+
+	// If s.lock was leaked on the default branch, s.export() will permanently deadlock.
+	done := make(chan []byte, 1)
+	go func() {
+		done <- s.export()
+	}()
+	select {
+	case info := <-done:
+		if info == nil {
+			t.Fatal("Expected non-nil exported session info")
+		}
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("Deadlock: session.authorize leaked s.lock on unrecognized AuthMethod")
+	}
+}
+
+func TestSessionAuthorizeReturnsDeterministicError(t *testing.T) {
+	dispatcher, conn := getTestSetup(t)
+	defer conn.Close()
+	defer dispatcher.Stop()
+
+	s := dispatcher.sessions[testDomain]
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// A command without a protobuf payload always fails Encrypt deterministically.
+	badCmd := &universal.RoutableMessage{
+		ToDestination: &universal.Destination{
+			SubDestination: &universal.Destination_Domain{Domain: testDomain},
+		},
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- s.authorize(ctx, badCmd, connector.AuthMethodGCM)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatal("Expected error from authorize on invalid command")
+		}
+		if errors.Is(err, context.Canceled) {
+			t.Fatalf("Expected authentication error, got %v", err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		cancel()
+		<-errCh
+		t.Fatal("session.authorize spun instead of returning deterministic authentication error")
+	}
+}
+
+func TestStartSessionsDoesNotLeakGoroutinesOnError(t *testing.T) {
+	conn := newDummyConnector(t)
+	defer conn.Close()
+
+	// Make VCSEC fail immediately with ErrKeyNotPaired while Infotainment stays silent.
+	conn.callback = func(_ *dummyConnector, message *universal.RoutableMessage) ([]byte, bool) {
+		if message.GetToDestination().GetDomain() != universal.Domain_DOMAIN_VEHICLE_SECURITY {
+			return nil, false
+		}
+		reply := initReply(message)
+		reply.SignedMessageStatus = &universal.MessageStatus{
+			SignedMessageFault: universal.MessageFault_E_MESSAGEFAULT_ERROR_UNKNOWN_KEY_ID,
+		}
+		encoded, err := proto.Marshal(reply)
+		if err != nil {
+			panic(err)
+		}
+		return encoded, true
+	}
+
+	key, err := authentication.NewECDHPrivateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(conn, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := d.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Stop()
+
+	baseline := runtime.NumGoroutine()
+	const iterations = 20
+	for i := 0; i < iterations; i++ {
+		if err := d.StartSessions(ctx, nil); !errors.Is(err, protocol.ErrKeyNotPaired) {
+			t.Fatalf("iteration %d: expected ErrKeyNotPaired, got %v", i, err)
+		}
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if runtime.NumGoroutine() <= baseline+2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("goroutine leak: started at %d, still at %d after %d failed StartSessions calls",
+		baseline, runtime.NumGoroutine(), iterations)
+}
+
+type orderedSessionConnector struct {
+	*dummyConnector
+	vcsecFailed chan struct{}
+	once        sync.Once
+}
+
+func (c *orderedSessionConnector) Send(ctx context.Context, buffer []byte) error {
+	var msg universal.RoutableMessage
+	if err := proto.Unmarshal(buffer, &msg); err != nil {
+		return err
+	}
+	if msg.GetToDestination().GetDomain() == universal.Domain_DOMAIN_VEHICLE_SECURITY {
+		c.once.Do(func() { close(c.vcsecFailed) })
+		return context.Canceled
+	}
+	select {
+	case <-c.vcsecFailed:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// Give StartSessions a moment to consume VCSEC's context.Canceled before Infotainment succeeds.
+	time.Sleep(20 * time.Millisecond)
+	return c.dummyConnector.Send(ctx, buffer)
+}
+
+func TestStartSessionsPreservesCancellationWhenAnotherDomainSucceeds(t *testing.T) {
+	base := newDummyConnector(t)
+	defer base.Close()
+
+	conn := &orderedSessionConnector{
+		dummyConnector: base,
+		vcsecFailed:    make(chan struct{}),
+	}
+
+	key, err := authentication.NewECDHPrivateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := New(conn, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := d.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Stop()
+
+	err = d.StartSessions(ctx, []universal.Domain{
+		universal.Domain_DOMAIN_VEHICLE_SECURITY,
+		universal.Domain_DOMAIN_INFOTAINMENT,
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Expected context.Canceled, got %v", err)
 	}
 }
